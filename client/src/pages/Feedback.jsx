@@ -1,0 +1,571 @@
+import React, { useState, useEffect } from 'react';
+import { feedbackService, themeService } from '../services';
+import { useAuth } from '../context/AuthContext';
+import { SentimentBadge, StatusBadge, ThemeBadge } from '../components/ui/Badges';
+import { Modal, Pagination, EmptyState, LoadingSkeleton, ErrorState } from '../components/ui/CardsAndStates';
+import {
+  Plus,
+  Upload,
+  Bot,
+  Search,
+  Filter,
+  Trash2,
+  Eye,
+  CheckCircle,
+  Clock,
+  Sparkles,
+  MessageSquare,
+} from 'lucide-react';
+
+export const Feedback = () => {
+  const { isAnalyst, isAdmin } = useAuth();
+
+  // List State
+  const [items, setItems] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  // Filters State
+  const [search, setSearch] = useState('');
+  const [channel, setChannel] = useState('');
+  const [sentiment, setSentiment] = useState('');
+  const [status, setStatus] = useState('');
+  const [themeFilter, setThemeFilter] = useState('');
+  const [page, setPage] = useState(1);
+
+  // Reference Data
+  const [themes, setThemes] = useState([]);
+
+  // Modals
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [selectedItem, setSelectedItem] = useState(null);
+
+  // Form State
+  const [newContent, setNewContent] = useState('');
+  const [newChannel, setNewChannel] = useState('Support Ticket');
+  const [newCustomer, setNewCustomer] = useState('');
+  const [formLoading, setFormLoading] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  // CSV Import State
+  const [csvFile, setCsvFile] = useState(null);
+  const [importResult, setImportResult] = useState(null);
+
+  // Simulation State
+  const [simulating, setSimulating] = useState(false);
+
+  const loadFeedback = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await feedbackService.getFeedback({
+        page,
+        limit: 15,
+        search: search || undefined,
+        channel: channel || undefined,
+        sentiment: sentiment || undefined,
+        status: status || undefined,
+        theme: themeFilter || undefined,
+      });
+
+      if (res.data.success) {
+        setItems(res.data.data.items);
+        setPagination(res.data.data.pagination);
+      }
+    } catch (err) {
+      console.error('Failed to fetch feedback:', err);
+      setError('Unable to load feedback items.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadThemes = async () => {
+    try {
+      const res = await themeService.getThemes();
+      if (res.data.success) setThemes(res.data.data);
+    } catch (_) {}
+  };
+
+  useEffect(() => {
+    loadThemes();
+  }, []);
+
+  useEffect(() => {
+    loadFeedback();
+  }, [page, channel, sentiment, status, themeFilter]);
+
+  // Debounced search trigger
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      loadFeedback();
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  // Handlers
+  const handleCreateSubmit = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    setFormLoading(true);
+
+    try {
+      await feedbackService.createFeedback({
+        content: newContent,
+        channel: newChannel,
+        customerLabel: newCustomer || 'Anonymous',
+      });
+      setAddModalOpen(false);
+      setNewContent('');
+      setNewCustomer('');
+      loadFeedback();
+    } catch (err) {
+      setFormError(err.response?.data?.message || 'Failed to submit feedback.');
+    } finally {
+      setFormLoading(false);
+    }
+  };
+
+  const handleStatusChange = async (item, newStatus) => {
+    try {
+      await feedbackService.updateFeedback(item._id, { status: newStatus });
+      setItems((prev) =>
+        prev.map((f) => (f._id === item._id ? { ...f, status: newStatus } : f))
+      );
+    } catch (err) {
+      alert('Failed to update status.');
+    }
+  };
+
+  const handleDelete = async (id) => {
+    if (!window.confirm('Are you sure you want to delete this feedback?')) return;
+    try {
+      await feedbackService.deleteFeedback(id);
+      loadFeedback();
+    } catch (err) {
+      alert('Failed to delete item.');
+    }
+  };
+
+  const handleImportSubmit = async (e) => {
+    e.preventDefault();
+    if (!csvFile) return;
+
+    setFormLoading(true);
+    setImportResult(null);
+
+    const formData = new FormData();
+    formData.append('file', csvFile);
+
+    try {
+      const res = await feedbackService.importCsv(formData);
+      if (res.data.success) {
+        setImportResult(res.data.data);
+        loadFeedback();
+      }
+    } catch (err) {
+      alert(err.response?.data?.message || 'CSV Import failed.');
+    } finally {
+      setFormLoading(false);
+    }
+  };
+
+  const handleSimulate = async (selectedChannel) => {
+    setSimulating(true);
+    try {
+      const res = await feedbackService.simulate(selectedChannel);
+      if (res.data.success) {
+        loadFeedback();
+      }
+    } catch (err) {
+      alert('Simulation failed.');
+    } finally {
+      setSimulating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Main Actions */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-100 tracking-tight">Feedback Inbox</h1>
+          <p className="text-xs text-slate-400 mt-1">Review, categorize, and act on raw customer feedback</p>
+        </div>
+
+        {isAnalyst && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => setAddModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-brand-500 hover:bg-brand-600 text-white rounded-lg text-xs font-semibold shadow-sm transition"
+            >
+              <Plus className="w-4 h-4" /> Add Feedback
+            </button>
+            <button
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold border border-slate-700 transition"
+            >
+              <Upload className="w-4 h-4" /> Import CSV
+            </button>
+
+            <div className="relative group">
+              <button
+                disabled={simulating}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-purple-500/10 hover:bg-purple-500/20 text-purple-300 border border-purple-500/30 rounded-lg text-xs font-semibold transition disabled:opacity-50"
+              >
+                <Bot className="w-4 h-4" /> {simulating ? 'Simulating...' : 'Simulate Channel'}
+              </button>
+
+              <div className="absolute right-0 top-full mt-1 w-48 bg-slate-900 border border-slate-800 rounded-xl shadow-xl p-1 text-xs hidden group-hover:block z-20">
+                {['Support Ticket', 'App Store Review', 'NPS Survey', 'Sales Call', 'Community Post'].map((ch) => (
+                  <button
+                    key={ch}
+                    onClick={() => handleSimulate(ch)}
+                    className="w-full text-left px-3 py-1.5 hover:bg-slate-800 text-slate-300 rounded-lg transition"
+                  >
+                    Simulate {ch}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Filter Bar */}
+      <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {/* Search Input */}
+          <div className="relative lg:col-span-1">
+            <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+            <input
+              type="text"
+              placeholder="Search content or customer..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-9 pr-3 py-1.5 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500"
+            />
+          </div>
+
+          {/* Channel Filter */}
+          <select
+            value={channel}
+            onChange={(e) => { setChannel(e.target.value); setPage(1); }}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+          >
+            <option value="">All Channels</option>
+            <option value="Support Ticket">Support Ticket</option>
+            <option value="App Store Review">App Store Review</option>
+            <option value="NPS Survey">NPS Survey</option>
+            <option value="Sales Call">Sales Call</option>
+            <option value="Community Post">Community Post</option>
+          </select>
+
+          {/* Sentiment Filter */}
+          <select
+            value={sentiment}
+            onChange={(e) => { setSentiment(e.target.value); setPage(1); }}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+          >
+            <option value="">All Sentiments</option>
+            <option value="POS">Positive</option>
+            <option value="NEU">Neutral</option>
+            <option value="NEG">Negative</option>
+          </select>
+
+          {/* Status Filter */}
+          <select
+            value={status}
+            onChange={(e) => { setStatus(e.target.value); setPage(1); }}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+          >
+            <option value="">All Statuses</option>
+            <option value="NEW">NEW</option>
+            <option value="REVIEWED">REVIEWED</option>
+            <option value="ACTIONED">ACTIONED</option>
+          </select>
+
+          {/* Theme Filter */}
+          <select
+            value={themeFilter}
+            onChange={(e) => { setThemeFilter(e.target.value); setPage(1); }}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+          >
+            <option value="">All Themes</option>
+            {themes.map((t) => (
+              <option key={t._id} value={t._id}>{t.name}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Main Feedback Table */}
+      {loading ? (
+        <LoadingSkeleton rows={8} />
+      ) : error ? (
+        <ErrorState message={error} onRetry={loadFeedback} />
+      ) : items.length === 0 ? (
+        <EmptyState
+          icon={MessageSquare}
+          title="Your feedback inbox is empty"
+          description="Import customer feedback or simulate demo channels to start discovering insights."
+          action={
+            isAnalyst && (
+              <button
+                onClick={() => handleSimulate('Support Ticket')}
+                className="px-4 py-2 bg-brand-500 text-white rounded-lg text-xs font-semibold shadow"
+              >
+                Import Sample Support Tickets
+              </button>
+            )
+          }
+        />
+      ) : (
+        <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="bg-slate-950 border-b border-slate-800 text-slate-400 font-semibold uppercase tracking-wider">
+                <tr>
+                  <th className="p-3.5">Customer & Channel</th>
+                  <th className="p-3.5">Feedback Content</th>
+                  <th className="p-3.5">Sentiment</th>
+                  <th className="p-3.5">Theme</th>
+                  <th className="p-3.5">Status</th>
+                  <th className="p-3.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {items.map((item) => (
+                  <tr key={item._id} className="hover:bg-slate-800/40 transition">
+                    <td className="p-3.5 whitespace-nowrap">
+                      <div className="font-semibold text-slate-200">{item.customerLabel || 'Anonymous'}</div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">{item.channel}</div>
+                    </td>
+                    <td className="p-3.5 max-w-md">
+                      <p className="line-clamp-2 text-slate-300 leading-relaxed">{item.content}</p>
+                      {item.featureArea && (
+                        <span className="inline-block mt-1 text-[10px] text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">
+                          {item.featureArea}
+                        </span>
+                      )}
+                    </td>
+                    <td className="p-3.5 whitespace-nowrap">
+                      <SentimentBadge sentiment={item.sentiment} score={item.sentimentScore} />
+                    </td>
+                    <td className="p-3.5 whitespace-nowrap">
+                      <div className="flex flex-wrap gap-1">
+                        {item.themes?.length > 0 ? (
+                          item.themes.map((t) => <ThemeBadge key={t._id} theme={t} />)
+                        ) : (
+                          <span className="text-[11px] text-slate-500">Uncategorized</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="p-3.5 whitespace-nowrap">
+                      {isAnalyst ? (
+                        <select
+                          value={item.status}
+                          onChange={(e) => handleStatusChange(item, e.target.value)}
+                          className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
+                        >
+                          <option value="NEW">NEW</option>
+                          <option value="REVIEWED">REVIEWED</option>
+                          <option value="ACTIONED">ACTIONED</option>
+                        </select>
+                      ) : (
+                        <StatusBadge status={item.status} />
+                      )}
+                    </td>
+                    <td className="p-3.5 whitespace-nowrap text-right space-x-1">
+                      <button
+                        onClick={() => { setSelectedItem(item); setDetailModalOpen(true); }}
+                        title="View Details"
+                        className="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-md transition"
+                      >
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      {isAdmin && (
+                        <button
+                          onClick={() => handleDelete(item._id)}
+                          title="Delete Item"
+                          className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-md transition"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="p-4 border-t border-slate-800 bg-slate-900/50">
+            <Pagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              onPageChange={(p) => setPage(p)}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Single Add Feedback Modal */}
+      <Modal isOpen={addModalOpen} onClose={() => setAddModalOpen(false)} title="Add Single Customer Feedback">
+        <form onSubmit={handleCreateSubmit} className="space-y-4">
+          {formError && (
+            <div className="p-3 bg-rose-500/10 text-rose-400 text-xs rounded-lg">{formError}</div>
+          )}
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Feedback Content</label>
+            <textarea
+              required
+              rows={4}
+              value={newContent}
+              onChange={(e) => setNewContent(e.target.value)}
+              placeholder="Enter what the customer said..."
+              className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-brand-500"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Channel</label>
+              <select
+                value={newChannel}
+                onChange={(e) => setNewChannel(e.target.value)}
+                className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-brand-500"
+              >
+                <option value="Support Ticket">Support Ticket</option>
+                <option value="App Store Review">App Store Review</option>
+                <option value="NPS Survey">NPS Survey</option>
+                <option value="Sales Call">Sales Call</option>
+                <option value="Community Post">Community Post</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Customer Name / Label</label>
+              <input
+                type="text"
+                value={newCustomer}
+                onChange={(e) => setNewCustomer(e.target.value)}
+                placeholder="e.g. Sarah M."
+                className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-brand-500"
+              />
+            </div>
+          </div>
+          <div className="pt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAddModalOpen(false)}
+              className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-xs font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={formLoading}
+              className="px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white rounded-lg text-xs font-semibold shadow"
+            >
+              {formLoading ? 'Submitting...' : 'Save & Trigger AI Classification'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* CSV Import Modal */}
+      <Modal isOpen={importModalOpen} onClose={() => { setImportModalOpen(false); setImportResult(null); }} title="Import Feedback CSV">
+        {importResult ? (
+          <div className="space-y-3">
+            <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-emerald-400 text-xs font-semibold">
+              Import Completed: {importResult.imported} items inserted, {importResult.failed} failed.
+            </div>
+            {importResult.errors?.length > 0 && (
+              <div className="max-h-40 overflow-y-auto p-2 bg-slate-950 rounded border border-slate-800 text-[11px] text-rose-400 space-y-1">
+                {importResult.errors.map((err, i) => <p key={i}>{err}</p>)}
+              </div>
+            )}
+            <button
+              onClick={() => { setImportModalOpen(false); setImportResult(null); }}
+              className="w-full py-2 bg-slate-800 text-slate-200 rounded-lg text-xs font-semibold"
+            >
+              Done
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={handleImportSubmit} className="space-y-4">
+            <p className="text-xs text-slate-400">
+              CSV must contain headers: <code className="text-brand-400">content</code>, <code className="text-brand-400">channel</code>, <code className="text-brand-400">customer_label</code>, <code className="text-brand-400">created_at</code>.
+            </p>
+            <input
+              type="file"
+              accept=".csv"
+              required
+              onChange={(e) => setCsvFile(e.target.files[0])}
+              className="block w-full text-xs text-slate-400 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700"
+            />
+            <div className="pt-2 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(false)}
+                className="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={formLoading}
+                className="px-4 py-2 bg-brand-500 text-white rounded-lg text-xs font-semibold"
+              >
+                {formLoading ? 'Importing...' : 'Upload & Process'}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Item Detail Modal */}
+      {selectedItem && (
+        <Modal isOpen={detailModalOpen} onClose={() => setDetailModalOpen(false)} title="Feedback Detail">
+          <div className="space-y-4 text-xs">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+              <div>
+                <span className="font-bold text-slate-200 text-sm">{selectedItem.customerLabel}</span>
+                <span className="text-slate-400 ml-2">via {selectedItem.channel}</span>
+              </div>
+              <StatusBadge status={selectedItem.status} />
+            </div>
+
+            <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 text-slate-200 leading-relaxed font-sans text-xs">
+              {selectedItem.content}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
+                <span className="text-[11px] font-semibold text-slate-400 block uppercase mb-1">Sentiment</span>
+                <SentimentBadge sentiment={selectedItem.sentiment} score={selectedItem.sentimentScore} />
+              </div>
+
+              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
+                <span className="text-[11px] font-semibold text-slate-400 block uppercase mb-1">Themes</span>
+                <div className="flex flex-wrap gap-1">
+                  {selectedItem.themes?.map((t) => <ThemeBadge key={t._id} theme={t} />)}
+                </div>
+              </div>
+            </div>
+
+            {selectedItem.aiRationale && (
+              <div className="p-3 bg-brand-500/10 border border-brand-500/20 rounded-lg text-brand-300">
+                <span className="font-bold block mb-1">AI Classification Rationale:</span>
+                {selectedItem.aiRationale}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+};
