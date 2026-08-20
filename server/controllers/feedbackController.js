@@ -5,6 +5,8 @@ const mongoose = require('mongoose');
 const { parse } = require('csv-parse/sync');
 const Feedback = require('../models/Feedback');
 const Theme = require('../models/Theme');
+const { classifyFeedback } = require('../services/classificationService');
+const { saveEmbedding } = require('../services/embeddingService');
 const { CHANNELS, STATUSES } = require('../models/Feedback');
 
 // ─── Validators ──────────────────────────────────────────────────────────────
@@ -45,6 +47,9 @@ const buildFilter = (workspaceId, query) => {
   if (query.status) {
     filter.status = query.status;
   }
+  if (query.aiStatus) {
+    filter.aiStatus = query.aiStatus;
+  }
   if (query.theme) {
     filter.themes = new mongoose.Types.ObjectId(query.theme);
   }
@@ -61,12 +66,12 @@ const buildFilter = (workspaceId, query) => {
 
 /**
  * GET /api/feedback
- * Paginated, filtered, searchable list — always workspace-scoped
+ * Paginated, filtered, searchable list — workspace scoped
  */
 const getFeedback = async (req, res, next) => {
   try {
     const page = Math.max(1, parseInt(req.query.page) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 20));
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 15));
     const skip = (page - 1) * limit;
 
     const filter = buildFilter(req.workspaceId, req.query);
@@ -125,6 +130,8 @@ const getFeedbackById = async (req, res, next) => {
 
 /**
  * POST /api/feedback
+ * Creates a new feedback record in MongoDB with aiStatus: 'PENDING'
+ * and triggers background AI classification.
  */
 const createFeedback = async (req, res, next) => {
   try {
@@ -144,6 +151,7 @@ const createFeedback = async (req, res, next) => {
       customerLabel: data.customerLabel || 'Anonymous',
       sourceRef: data.sourceRef || null,
       workspaceId: req.workspaceId,
+      aiStatus: 'PENDING',
     };
 
     if (data.createdAt) {
@@ -152,16 +160,13 @@ const createFeedback = async (req, res, next) => {
 
     const feedback = await Feedback.create(feedbackData);
 
-    // Fire-and-forget AI classification (don't block the response)
-    // classificationService is imported lazily to avoid circular deps
-    try {
-      const { classifyFeedback } = require('../services/classificationService');
-      classifyFeedback(feedback._id).catch((err) =>
-        console.error('[Classification] Background error:', err.message)
-      );
-    } catch (_) {
-      // classificationService may not be ready during early phases — safe to skip
-    }
+    // Save vector embedding immediately
+    saveEmbedding(feedback._id, req.workspaceId, feedback.content).catch(() => {});
+
+    // Asynchronously trigger AI classification (does NOT block API response)
+    classifyFeedback(feedback._id).catch((err) =>
+      console.error('[FeedbackController] Classification background error:', err.message)
+    );
 
     res.status(201).json({ success: true, data: feedback });
   } catch (error) {
@@ -185,7 +190,6 @@ const updateFeedback = async (req, res, next) => {
 
     const updates = parsed.data;
 
-    // Validate theme IDs belong to this workspace if provided
     if (updates.themes && updates.themes.length > 0) {
       const themeCount = await Theme.countDocuments({
         _id: { $in: updates.themes },
@@ -236,9 +240,72 @@ const deleteFeedback = async (req, res, next) => {
 };
 
 /**
+ * POST /api/feedback/:id/reclassify
+ * Manually trigger AI re-classification for an existing feedback item.
+ */
+const reclassifyFeedback = async (req, res, next) => {
+  try {
+    const feedback = await Feedback.findOne({
+      _id: req.params.id,
+      workspaceId: req.workspaceId,
+    });
+
+    if (!feedback) {
+      return res.status(404).json({ success: false, message: 'Feedback not found.' });
+    }
+
+    feedback.aiStatus = 'PENDING';
+    await feedback.save();
+
+    const updated = await classifyFeedback(feedback._id);
+
+    res.status(200).json({
+      success: true,
+      message: 'Feedback re-classified successfully.',
+      data: updated || feedback,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/feedback/batch-classify
+ * Process all unclassified (PENDING) records in workspace.
+ */
+const batchClassifyFeedback = async (req, res, next) => {
+  try {
+    const pendingItems = await Feedback.find({
+      workspaceId: req.workspaceId,
+      aiStatus: { $in: ['PENDING', 'NEEDS_REVIEW'] },
+    }).limit(20);
+
+    if (pendingItems.length === 0) {
+      return res.status(200).json({
+        success: true,
+        message: 'No pending unclassified feedback items found.',
+        count: 0,
+      });
+    }
+
+    let processed = 0;
+    for (const item of pendingItems) {
+      await classifyFeedback(item._id);
+      processed++;
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `Batch classified ${processed} feedback items.`,
+      count: processed,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * POST /api/feedback/import
- * Accepts CSV file upload via multipart/form-data field 'file'
- * Expected columns: content, channel, customer_label, created_at
  */
 const importFeedback = async (req, res, next) => {
   try {
@@ -266,9 +333,8 @@ const importFeedback = async (req, res, next) => {
 
     for (let i = 0; i < records.length; i++) {
       const row = records[i];
-      const rowNum = i + 2; // 1-indexed + header row
+      const rowNum = i + 2;
 
-      // Validate required fields
       if (!row.content || row.content.trim().length < 10) {
         errors.push(`Row ${rowNum}: 'content' is missing or too short (min 10 chars).`);
         continue;
@@ -285,6 +351,7 @@ const importFeedback = async (req, res, next) => {
         channel,
         customerLabel: row.customer_label?.trim() || 'Anonymous',
         workspaceId: req.workspaceId,
+        aiStatus: 'PENDING',
       };
 
       if (row.created_at) {
@@ -302,13 +369,8 @@ const importFeedback = async (req, res, next) => {
       const result = await Feedback.insertMany(imported, { ordered: false });
       insertedCount = result.length;
 
-      // Fire classification for imported items
-      try {
-        const { classifyFeedback } = require('../services/classificationService');
-        result.forEach((f) =>
-          classifyFeedback(f._id).catch(() => {})
-        );
-      } catch (_) {}
+      // Trigger background classification for imported items
+      result.forEach((f) => classifyFeedback(f._id).catch(() => {}));
     }
 
     res.status(200).json({
@@ -316,7 +378,7 @@ const importFeedback = async (req, res, next) => {
       data: {
         imported: insertedCount,
         failed: errors.length,
-        errors: errors.slice(0, 20), // Cap error list
+        errors: errors.slice(0, 20),
       },
     });
   } catch (error) {
@@ -326,7 +388,6 @@ const importFeedback = async (req, res, next) => {
 
 /**
  * POST /api/feedback/simulate
- * Generates demo feedback for the selected channel
  */
 const simulateFeedback = async (req, res, next) => {
   try {
@@ -334,37 +395,23 @@ const simulateFeedback = async (req, res, next) => {
 
     const channelTemplates = {
       'Support Ticket': [
-        { content: 'The search functionality is returning irrelevant results when I filter by date range. Expected to see items from last week but got results from 3 months ago.', customer: 'Support User A' },
-        { content: 'Having trouble with the bulk export feature. It completes but the downloaded file is empty. Tried three times.', customer: 'Support User B' },
-        { content: 'The notification bell shows 5 unread alerts but when I click it the dropdown is empty. Chrome latest version.', customer: 'Support User C' },
-        { content: 'Cannot delete an old team member account. The delete button is grayed out even as an admin.', customer: 'Support User D' },
-        { content: 'The auto-save feature stopped working after the latest update. Lost 30 minutes of work.', customer: 'Support User E' },
+        { content: 'The onboarding process is confusing and I couldn\'t invite my teammates.', customer: 'Live Demo User A' },
+        { content: 'The bulk export feature completes but the downloaded CSV is completely empty.', customer: 'Support User B' },
+        { content: 'The auto-save feature stopped working after the latest release.', customer: 'Support User C' },
       ],
       'App Store Review': [
-        { content: 'One of the better productivity apps out there. 5 stars for the clean interface and fast load times. The offline mode is a lifesaver.', customer: 'AppStore Reviewer A', sentiment: 'POS' },
-        { content: 'App crashes immediately on launch after the latest update. Cannot use it at all. Please fix ASAP.', customer: 'AppStore Reviewer B', sentiment: 'NEG' },
-        { content: 'Solid app. Does what it promises. Would love widget support for the home screen.', customer: 'AppStore Reviewer C', sentiment: 'POS' },
-        { content: 'Battery drain has gotten noticeably worse in the last two versions. Running in background kills my battery by noon.', customer: 'AppStore Reviewer D', sentiment: 'NEG' },
-        { content: 'Great app overall but the dark mode colors could use some refinement. The contrast on secondary text is too low.', customer: 'AppStore Reviewer E', sentiment: 'NEU' },
+        { content: 'Outstanding product! The AI feedback categorization saved our team 10 hours a week.', customer: 'AppStore User A', sentiment: 'POS' },
+        { content: 'The app crashes when I attempt to open customer reports on iPad.', customer: 'AppStore User B', sentiment: 'NEG' },
       ],
       'NPS Survey': [
-        { content: 'Very likely to recommend. The AI-powered insights have completely changed how we approach customer feedback analysis. Saves our team 5+ hours per week.', customer: 'NPS Respondent A', sentiment: 'POS' },
-        { content: 'Neutral. The product meets our needs but pricing is at the high end of what we\'d consider. A few more integrations would push us to definitely recommend.', customer: 'NPS Respondent B', sentiment: 'NEU' },
-        { content: 'Would not recommend at current price point. Too many basic features are paywalled in the higher tier.', customer: 'NPS Respondent C', sentiment: 'NEG' },
-        { content: 'Definitely recommend. The onboarding was smooth and the support team is genuinely helpful and responsive.', customer: 'NPS Respondent D', sentiment: 'POS' },
-        { content: 'Probably recommend. Good product but the reporting could be more customizable for our specific use case.', customer: 'NPS Respondent E', sentiment: 'NEU' },
+        { content: '10/10. The grounded Ask LOOP intelligence features help us make decisions faster.', customer: 'NPS User A', sentiment: 'POS' },
+        { content: 'Neutral. Pricing is slightly high for small teams needing SSO.', customer: 'NPS User B', sentiment: 'NEU' },
       ],
       'Sales Call': [
-        { content: 'We evaluated three competitors and chose this product for the AI capabilities and the clean API. Integration with our CRM was the deciding factor.', customer: 'Sales Prospect A', sentiment: 'POS' },
-        { content: 'The security features — SSO, audit logs, role-based access — are exactly what our compliance team needed. Really impressive for a product at this price point.', customer: 'Sales Prospect B', sentiment: 'POS' },
-        { content: 'Main concern before signing was data residency. The option for EU data hosting resolved our GDPR concerns.', customer: 'Sales Prospect C', sentiment: 'NEU' },
-        { content: 'The demo was excellent but the pricing for the enterprise tier is outside our current budget. Will revisit next quarter.', customer: 'Sales Prospect D', sentiment: 'NEU' },
+        { content: 'We evaluated competitors and chose LOOP for the AI theme clustering.', customer: 'Sales Prospect A', sentiment: 'POS' },
       ],
       'Community Post': [
-        { content: 'Pro tip: Use the API with a scheduled job to auto-import feedback from your helpdesk every hour. Completely automated our feedback pipeline.', customer: 'Community Member A', sentiment: 'POS' },
-        { content: 'Has anyone else noticed the webhook signature verification changed last release? Our integration broke silently.', customer: 'Community Member B', sentiment: 'NEG' },
-        { content: 'Feature request: Would love a way to create custom sentiment categories beyond POS/NEU/NEG. Our team uses more nuanced labels.', customer: 'Community Member C', sentiment: 'NEU' },
-        { content: 'The new theme clustering algorithm is much more accurate than the old one. Our theme categories are actually meaningful now.', customer: 'Community Member D', sentiment: 'POS' },
+        { content: 'Pro tip: Use the REST API to automatically stream customer tickets into LOOP.', customer: 'Community User A', sentiment: 'POS' },
       ],
     };
 
@@ -376,18 +423,16 @@ const simulateFeedback = async (req, res, next) => {
       channel: selectedChannel,
       customerLabel: t.customer,
       sentiment: t.sentiment || null,
-      sentimentScore: null,
+      sentimentScore: t.sentiment === 'POS' ? 0.85 : t.sentiment === 'NEG' ? -0.85 : null,
       workspaceId: req.workspaceId,
       status: 'NEW',
+      aiStatus: 'PENDING',
     }));
 
     const inserted = await Feedback.insertMany(docs);
 
-    // Trigger classification
-    try {
-      const { classifyFeedback } = require('../services/classificationService');
-      inserted.forEach((f) => classifyFeedback(f._id).catch(() => {}));
-    } catch (_) {}
+    // Asynchronously trigger classification
+    inserted.forEach((f) => classifyFeedback(f._id).catch(() => {}));
 
     res.status(201).json({
       success: true,
@@ -408,6 +453,8 @@ module.exports = {
   createFeedback,
   updateFeedback,
   deleteFeedback,
+  reclassifyFeedback,
+  batchClassifyFeedback,
   importFeedback,
   simulateFeedback,
 };

@@ -13,11 +13,12 @@ const {
   createFeedback,
   updateFeedback,
   deleteFeedback,
+  reclassifyFeedback,
+  batchClassifyFeedback,
   importFeedback,
   simulateFeedback,
 } = require('../controllers/feedbackController');
 
-// Multer: accept CSV files in memory (max 5MB)
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -30,10 +31,8 @@ const upload = multer({
   },
 });
 
-// All feedback routes require authentication
 router.use(protect);
 
-// Special routes before /:id to avoid param conflict
 router.post(
   '/import',
   requireRole(ROLES.ADMIN, ROLES.ANALYST),
@@ -41,12 +40,13 @@ router.post(
   importFeedback
 );
 router.post('/simulate', requireRole(ROLES.ADMIN, ROLES.ANALYST), simulateFeedback);
+router.post('/batch-classify', requireRole(ROLES.ADMIN, ROLES.ANALYST), batchClassifyFeedback);
 
-// Standard CRUD
 router.get('/', getFeedback);
 router.get('/:id', getFeedbackById);
 router.post('/', requireRole(ROLES.ADMIN, ROLES.ANALYST), createFeedback);
 router.put('/:id', requireRole(ROLES.ADMIN, ROLES.ANALYST), updateFeedback);
 router.delete('/:id', requireRole(ROLES.ADMIN), deleteFeedback);
+router.post('/:id/reclassify', requireRole(ROLES.ADMIN, ROLES.ANALYST), reclassifyFeedback);
 
 module.exports = router;

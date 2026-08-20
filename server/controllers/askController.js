@@ -5,8 +5,7 @@ const { answerQuestion } = require('../services/aiService');
 
 /**
  * POST /api/ask
- * Retrieval-grounded question answering over workspace feedback.
- * Handles AI provider errors gracefully with evidence retrieval fallback.
+ * Grounded RAG Question Answering
  */
 const ask = async (req, res, next) => {
   try {
@@ -26,39 +25,53 @@ const ask = async (req, res, next) => {
       });
     }
 
-    // 1. Retrieve relevant feedback
-    const relevantFeedback = await retrieveRelevantFeedback(
+    // 1. Hybrid RAG Retrieval (Workspace-Scoped)
+    const { items: evidenceItems, confidence } = await retrieveRelevantFeedback(
       question.trim(),
       req.workspaceId,
-      10
+      5
     );
 
-    // 2. Generate grounded answer via AI (with fallback if AI key lacks credits)
-    let answer;
-    let confidence = relevantFeedback.length >= 5 ? 'high' : relevantFeedback.length >= 2 ? 'medium' : 'low';
+    // 2. Refusal Guardrail: Insufficient evidence
+    if (evidenceItems.length === 0) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          question: question.trim(),
+          answer: "I couldn't find enough customer feedback to answer that question.",
+          confidence: 'LOW',
+          evidenceCount: 0,
+          supportingFeedback: [],
+        },
+      });
+    }
 
+    // 3. Grounded Generation via Claude API
+    let answerResult;
     try {
-      const result = await answerQuestion(question.trim(), relevantFeedback);
-      answer = result.answer;
-      if (result.confidence) confidence = result.confidence;
+      answerResult = await answerQuestion(question.trim(), evidenceItems);
     } catch (aiError) {
-      console.warn('[AskLoop] AI synthesis fallback:', aiError.message);
-      answer = `Retrieved ${relevantFeedback.length} relevant customer feedback records matching your query. (Note: Live AI synthesis is operating in offline mode).`;
+      console.error('[AskLoop] Claude API call failed:', aiError.message);
+      return res.status(503).json({
+        success: false,
+        message: 'AI intelligence service is temporarily unavailable. Please try again in a moment.',
+      });
     }
 
     res.status(200).json({
       success: true,
       data: {
         question: question.trim(),
-        answer,
+        answer: answerResult.answer,
         confidence,
-        evidenceCount: relevantFeedback.length,
-        supportingFeedback: relevantFeedback.slice(0, 5).map((f) => ({
+        evidenceCount: evidenceItems.length,
+        supportingFeedback: evidenceItems.map((f) => ({
           _id: f._id,
           content: f.content.substring(0, 300),
           channel: f.channel,
-          sentiment: f.sentiment,
-          customerLabel: f.customerLabel,
+          sentiment: f.sentiment || 'NEU',
+          customerLabel: f.customerLabel || 'Anonymous',
+          featureArea: f.featureArea || 'General',
           createdAt: f.createdAt,
           themes: f.themes,
         })),

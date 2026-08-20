@@ -1,96 +1,110 @@
 'use strict';
 
 /**
- * Retrieval Service — Embedding-independent vector search
- *
- * Architecture:
- *   - Embedding provider: Local TF-IDF (default) OR any provider that implements embedText()
- *   - Storage: MongoDB Embedding collection
- *   - Retrieval: Cosine similarity in-process
- *   - Scoped: Always filtered by workspaceId
+ * Hybrid RAG Retrieval Service
  */
 
 const Feedback = require('../models/Feedback');
-
-const tokenize = (text) =>
-  (text || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .split(/\s+/)
-    .filter((t) => t.length > 2);
-
-const computeTfIdf = (doc, allDocs) => {
-  const tokens = tokenize(doc);
-  if (tokens.length === 0) return {};
-
-  const tf = {};
-  tokens.forEach((t) => { tf[t] = (tf[t] || 0) + 1; });
-  Object.keys(tf).forEach((t) => { tf[t] /= tokens.length; });
-
-  const idf = {};
-  const N = allDocs.length;
-  Object.keys(tf).forEach((term) => {
-    const df = allDocs.filter((d) => d.toLowerCase().includes(term)).length;
-    idf[term] = Math.log((N + 1) / (df + 1)) + 1;
-  });
-
-  const vector = {};
-  Object.keys(tf).forEach((t) => { vector[t] = tf[t] * (idf[t] || 1); });
-  return vector;
-};
+const Embedding = require('../models/Embedding');
+const { generateEmbedding, backfillEmbeddings, tokenize } = require('./embeddingService');
 
 const cosineSimilarity = (vecA, vecB) => {
-  const keysA = Object.keys(vecA);
-  if (keysA.length === 0) return 0;
-
+  if (!vecA || !vecB || vecA.length !== vecB.length) return 0;
   let dot = 0;
   let normA = 0;
   let normB = 0;
-
-  keysA.forEach((k) => {
-    dot += (vecA[k] || 0) * (vecB[k] || 0);
-    normA += vecA[k] ** 2;
-  });
-  Object.keys(vecB).forEach((k) => { normB += vecB[k] ** 2; });
-
+  for (let i = 0; i < vecA.length; i++) {
+    dot += vecA[i] * vecB[i];
+    normA += vecA[i] * vecA[i];
+    normB += vecB[i] * vecB[i];
+  }
   if (normA === 0 || normB === 0) return 0;
   return dot / (Math.sqrt(normA) * Math.sqrt(normB));
 };
 
-const embedText = (text, corpus = []) => {
-  return computeTfIdf(text, [...corpus, text]);
+const computeLexicalScore = (queryTokens, docText) => {
+  const docTokens = tokenize(docText);
+  if (docTokens.length === 0 || queryTokens.length === 0) return 0;
+
+  let matches = 0;
+  queryTokens.forEach((qToken) => {
+    if (docTokens.includes(qToken)) matches += 1;
+  });
+
+  return matches / queryTokens.length;
 };
 
 /**
- * Retrieve the most relevant feedback items for a query.
- * Always workspace-scoped.
+ * Retrieve top relevant feedback items using hybrid RAG retrieval.
  */
-const retrieveRelevantFeedback = async (question, workspaceId, topK = 8) => {
-  const allFeedback = await Feedback.find({ workspaceId })
-    .select('content channel sentiment createdAt themes customerLabel')
-    .populate('themes', 'name')
-    .lean();
+const retrieveRelevantFeedback = async (question, workspaceId, topK = 5) => {
+  await backfillEmbeddings(workspaceId);
 
-  if (allFeedback.length === 0) return [];
+  const [feedbackItems, embeddingDocs] = await Promise.all([
+    Feedback.find({ workspaceId })
+      .select('content channel sentiment sentimentScore customerLabel createdAt featureArea themes aiStatus')
+      .populate('themes', 'name color')
+      .lean(),
+    Embedding.find({ workspaceId }).select('feedbackId vector').lean(),
+  ]);
 
-  const corpus = allFeedback.map((f) => f.content);
-  const questionVec = embedText(question, corpus);
+  if (feedbackItems.length === 0) return { items: [], maxScore: 0, confidence: 'LOW' };
 
-  const scored = allFeedback.map((f) => {
-    const docVec = embedText(f.content, corpus);
-    const score = cosineSimilarity(questionVec, docVec);
-    return { feedback: f, score };
+  const vectorMap = new Map();
+  embeddingDocs.forEach((doc) => {
+    vectorMap.set(doc.feedbackId.toString(), doc.vector);
   });
 
-  scored.sort((a, b) => b.score - a.score);
+  const queryVector = generateEmbedding(question);
+  const queryTokens = tokenize(question);
 
-  // Return top K non-zero matching items, or fallback to top items if scores are small
-  const matched = scored.filter((s) => s.score > 0);
-  const topResults = (matched.length > 0 ? matched : scored)
+  if (queryTokens.length === 0) {
+    return { items: [], maxScore: 0, confidence: 'LOW' };
+  }
+
+  const scored = feedbackItems.map((feedback) => {
+    const feedbackIdStr = feedback._id.toString();
+    const docVector = vectorMap.get(feedbackIdStr) || generateEmbedding(feedback.content);
+
+    const semanticScore = cosineSimilarity(queryVector, docVector);
+    const lexicalScore = computeLexicalScore(queryTokens, feedback.content);
+
+    const hybridScore = parseFloat((0.6 * semanticScore + 0.4 * lexicalScore).toFixed(4));
+
+    return {
+      feedback,
+      semanticScore,
+      lexicalScore,
+      hybridScore,
+    };
+  });
+
+  scored.sort((a, b) => b.hybridScore - a.hybridScore);
+
+  const maxScore = scored[0]?.hybridScore || 0;
+
+  // Insufficient evidence cutoff threshold
+  if (maxScore < 0.12) {
+    return { items: [], maxScore, confidence: 'LOW' };
+  }
+
+  const topCandidates = scored
+    .filter((s) => s.hybridScore >= 0.12)
     .slice(0, topK)
     .map((s) => s.feedback);
 
-  return topResults;
+  let confidence = 'LOW';
+  if (maxScore >= 0.35 && topCandidates.length >= 2) {
+    confidence = 'HIGH';
+  } else if (maxScore >= 0.20 && topCandidates.length >= 1) {
+    confidence = 'MEDIUM';
+  }
+
+  return {
+    items: topCandidates,
+    maxScore,
+    confidence,
+  };
 };
 
 module.exports = { retrieveRelevantFeedback };

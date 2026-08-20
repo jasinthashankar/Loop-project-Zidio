@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { askService } from '../services';
 import { SentimentBadge } from '../components/ui/Badges';
-import { Sparkles, Send, HelpCircle, FileText, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Sparkles, Send, HelpCircle, FileText, CheckCircle2, AlertCircle, Layers } from 'lucide-react';
 
 export const AskLoop = () => {
   const [question, setQuestion] = useState('');
@@ -15,7 +15,7 @@ export const AskLoop = () => {
     'Why are customers unhappy with performance?',
     'What features are customers requesting most?',
     'What improved in the mobile app recently?',
-    'Which integrations are having stability issues?',
+    'What are customers saying about quantum computing?', // Unsupported question test prompt
   ];
 
   const handleAsk = async (qText) => {
@@ -45,7 +45,7 @@ export const AskLoop = () => {
       {/* Header */}
       <div className="text-center space-y-2 py-4">
         <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-500/10 border border-brand-500/20 rounded-full text-brand-400 text-xs font-semibold">
-          <Sparkles className="w-3.5 h-3.5" /> Grounded Feedback Intelligence
+          <Sparkles className="w-3.5 h-3.5" /> Grounded Hybrid RAG Intelligence
         </div>
         <h1 className="text-2xl font-extrabold text-white tracking-tight">Ask LOOP</h1>
         <p className="text-xs text-slate-400 max-w-md mx-auto">
@@ -104,7 +104,7 @@ export const AskLoop = () => {
       {loading && (
         <div className="p-8 bg-slate-900/60 border border-slate-800 rounded-2xl text-center space-y-3 animate-pulse">
           <Sparkles className="w-6 h-6 text-brand-400 animate-spin mx-auto" />
-          <p className="text-xs font-medium text-slate-300">Searching feedback database & synthesizing evidence...</p>
+          <p className="text-xs font-medium text-slate-300">Searching hybrid vector index & synthesizing evidence with Claude...</p>
         </div>
       )}
 
@@ -124,19 +124,22 @@ export const AskLoop = () => {
               <CheckCircle2 className="w-4 h-4 text-brand-400" />
               <span>Grounded Intelligence Response</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-[11px] text-slate-400">Confidence:</span>
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                  response.confidence === 'high'
-                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                    : response.confidence === 'medium'
-                    ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                    : 'bg-slate-800 text-slate-400 border border-slate-700'
-                }`}
-              >
-                {response.confidence}
-              </span>
+            <div className="flex items-center gap-3">
+              <span className="text-[11px] text-slate-400 font-medium">Evidence Count: <strong>{response.evidenceCount}</strong></span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-slate-400">Confidence:</span>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                    response.confidence === 'HIGH'
+                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                      : response.confidence === 'MEDIUM'
+                      ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                      : 'bg-slate-800 text-slate-400 border border-slate-700'
+                  }`}
+                >
+                  {response.confidence}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -149,16 +152,23 @@ export const AskLoop = () => {
             <div className="space-y-3 pt-2">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
                 <FileText className="w-3.5 h-3.5 text-brand-400" />
-                Supporting Feedback Evidence ({response.supportingFeedback.length} items retrieved):
+                Retrieved Feedback Evidence ({response.supportingFeedback.length} items):
               </h4>
               <div className="space-y-2">
                 {response.supportingFeedback.map((f, idx) => (
-                  <div key={f._id} className="p-3 bg-slate-950 border border-slate-800/80 rounded-xl space-y-1 text-xs">
+                  <div key={f._id} className="p-3 bg-slate-950 border border-slate-800/80 rounded-xl space-y-1.5 text-xs">
                     <div className="flex items-center justify-between text-[11px] text-slate-400">
                       <span className="font-semibold text-slate-300">
                         [{idx + 1}] {f.customerLabel} ({f.channel})
                       </span>
-                      <SentimentBadge sentiment={f.sentiment} />
+                      <div className="flex items-center gap-2">
+                        {f.featureArea && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">
+                            <Layers className="w-3 h-3 text-brand-400" /> {f.featureArea}
+                          </span>
+                        )}
+                        <SentimentBadge sentiment={f.sentiment} />
+                      </div>
                     </div>
                     <p className="text-slate-300 italic">"{f.content}"</p>
                   </div>

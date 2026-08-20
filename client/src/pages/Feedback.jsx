@@ -8,13 +8,13 @@ import {
   Upload,
   Bot,
   Search,
-  Filter,
   Trash2,
   Eye,
-  CheckCircle,
-  Clock,
+  RefreshCw,
   Sparkles,
   MessageSquare,
+  Clock,
+  Layers,
 } from 'lucide-react';
 
 export const Feedback = () => {
@@ -31,6 +31,7 @@ export const Feedback = () => {
   const [channel, setChannel] = useState('');
   const [sentiment, setSentiment] = useState('');
   const [status, setStatus] = useState('');
+  const [aiStatus, setAiStatus] = useState('');
   const [themeFilter, setThemeFilter] = useState('');
   const [page, setPage] = useState(1);
 
@@ -49,16 +50,18 @@ export const Feedback = () => {
   const [newCustomer, setNewCustomer] = useState('');
   const [formLoading, setFormLoading] = useState(false);
   const [formError, setFormError] = useState('');
+  const [liveSuccessMessage, setLiveSuccessMessage] = useState('');
 
   // CSV Import State
   const [csvFile, setCsvFile] = useState(null);
   const [importResult, setImportResult] = useState(null);
 
-  // Simulation State
+  // Simulation & Classification State
   const [simulating, setSimulating] = useState(false);
+  const [reclassifyingId, setReclassifyingId] = useState(null);
 
-  const loadFeedback = async () => {
-    setLoading(true);
+  const loadFeedback = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const res = await feedbackService.getFeedback({
@@ -68,6 +71,7 @@ export const Feedback = () => {
         channel: channel || undefined,
         sentiment: sentiment || undefined,
         status: status || undefined,
+        aiStatus: aiStatus || undefined,
         theme: themeFilter || undefined,
       });
 
@@ -77,9 +81,9 @@ export const Feedback = () => {
       }
     } catch (err) {
       console.error('Failed to fetch feedback:', err);
-      setError('Unable to load feedback items.');
+      if (!silent) setError('Unable to load feedback items.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -96,9 +100,9 @@ export const Feedback = () => {
 
   useEffect(() => {
     loadFeedback();
-  }, [page, channel, sentiment, status, themeFilter]);
+  }, [page, channel, sentiment, status, aiStatus, themeFilter]);
 
-  // Debounced search trigger
+  // Debounced search
   useEffect(() => {
     const timer = setTimeout(() => {
       setPage(1);
@@ -107,22 +111,45 @@ export const Feedback = () => {
     return () => clearTimeout(timer);
   }, [search]);
 
-  // Handlers
+  // Polling interval if any pending items exist
+  useEffect(() => {
+    const hasPending = items.some((item) => item.aiStatus === 'PENDING');
+    if (!hasPending) return;
+
+    const interval = setInterval(() => {
+      loadFeedback(true);
+    }, 3000);
+
+    return () => clearInterval(interval);
+  }, [items]);
+
+  // Live Feedback Submission
   const handleCreateSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
     setFormLoading(true);
 
     try {
-      await feedbackService.createFeedback({
+      const res = await feedbackService.createFeedback({
         content: newContent,
         channel: newChannel,
-        customerLabel: newCustomer || 'Anonymous',
+        customerLabel: newCustomer || 'Live Demo User',
       });
-      setAddModalOpen(false);
-      setNewContent('');
-      setNewCustomer('');
-      loadFeedback();
+
+      if (res.data.success) {
+        setAddModalOpen(false);
+        setNewContent('');
+        setNewCustomer('');
+        setLiveSuccessMessage('Feedback saved. Analyzing customer feedback with AI...');
+        loadFeedback();
+
+        // Check back after 2.5s for live AI classification result update
+        setTimeout(() => {
+          loadFeedback(true);
+          setLiveSuccessMessage('AI Classification Complete!');
+          setTimeout(() => setLiveSuccessMessage(''), 4000);
+        }, 2500);
+      }
     } catch (err) {
       setFormError(err.response?.data?.message || 'Failed to submit feedback.');
     } finally {
@@ -138,6 +165,31 @@ export const Feedback = () => {
       );
     } catch (err) {
       alert('Failed to update status.');
+    }
+  };
+
+  const handleReclassify = async (id) => {
+    setReclassifyingId(id);
+    try {
+      await feedbackService.reclassify(id);
+      loadFeedback(true);
+    } catch (err) {
+      alert('Re-classification failed.');
+    } finally {
+      setReclassifyingId(null);
+    }
+  };
+
+  const handleBatchClassify = async () => {
+    setLoading(true);
+    try {
+      const res = await feedbackService.batchClassify();
+      alert(res.data.message || 'Batch classification complete.');
+      loadFeedback();
+    } catch (err) {
+      alert('Batch classification failed.');
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -203,8 +255,16 @@ export const Feedback = () => {
               onClick={() => setAddModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-brand-500 hover:bg-brand-600 text-white rounded-lg text-xs font-semibold shadow-sm transition"
             >
-              <Plus className="w-4 h-4" /> Add Feedback
+              <Plus className="w-4 h-4" /> Live Submit
             </button>
+
+            <button
+              onClick={handleBatchClassify}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold border border-slate-700 transition"
+            >
+              <Sparkles className="w-4 h-4 text-brand-400" /> Classify Pending
+            </button>
+
             <button
               onClick={() => setImportModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-xs font-semibold border border-slate-700 transition"
@@ -236,9 +296,19 @@ export const Feedback = () => {
         )}
       </div>
 
+      {/* Live AI Status Toast Notification */}
+      {liveSuccessMessage && (
+        <div className="p-3 bg-brand-500/15 border border-brand-500/30 rounded-xl text-xs text-brand-300 flex items-center justify-between font-semibold animate-in fade-in duration-150">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-brand-400 animate-spin" />
+            <span>{liveSuccessMessage}</span>
+          </div>
+        </div>
+      )}
+
       {/* Filter Bar */}
       <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           {/* Search Input */}
           <div className="relative lg:col-span-1">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
@@ -277,13 +347,25 @@ export const Feedback = () => {
             <option value="NEG">Negative</option>
           </select>
 
-          {/* Status Filter */}
+          {/* AI Status Filter */}
+          <select
+            value={aiStatus}
+            onChange={(e) => { setAiStatus(e.target.value); setPage(1); }}
+            className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
+          >
+            <option value="">All AI Statuses</option>
+            <option value="ANALYZED">ANALYZED</option>
+            <option value="PENDING">PENDING</option>
+            <option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
+          </select>
+
+          {/* Workflow Status Filter */}
           <select
             value={status}
             onChange={(e) => { setStatus(e.target.value); setPage(1); }}
             className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
           >
-            <option value="">All Statuses</option>
+            <option value="">All Workflow Statuses</option>
             <option value="NEW">NEW</option>
             <option value="REVIEWED">REVIEWED</option>
             <option value="ACTIONED">ACTIONED</option>
@@ -312,14 +394,14 @@ export const Feedback = () => {
         <EmptyState
           icon={MessageSquare}
           title="Your feedback inbox is empty"
-          description="Import customer feedback or simulate demo channels to start discovering insights."
+          description="Import customer feedback or submit a live demo quote to start discovering insights."
           action={
             isAnalyst && (
               <button
-                onClick={() => handleSimulate('Support Ticket')}
+                onClick={() => setAddModalOpen(true)}
                 className="px-4 py-2 bg-brand-500 text-white rounded-lg text-xs font-semibold shadow"
               >
-                Import Sample Support Tickets
+                Submit Live Feedback
               </button>
             )
           }
@@ -331,10 +413,11 @@ export const Feedback = () => {
               <thead className="bg-slate-950 border-b border-slate-800 text-slate-400 font-semibold uppercase tracking-wider">
                 <tr>
                   <th className="p-3.5">Customer & Channel</th>
-                  <th className="p-3.5">Feedback Content</th>
+                  <th className="p-3.5">Feedback Content & Feature Area</th>
                   <th className="p-3.5">Sentiment</th>
-                  <th className="p-3.5">Theme</th>
-                  <th className="p-3.5">Status</th>
+                  <th className="p-3.5">Theme Category</th>
+                  <th className="p-3.5">AI Status</th>
+                  <th className="p-3.5">Workflow</th>
                   <th className="p-3.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -348,9 +431,12 @@ export const Feedback = () => {
                     <td className="p-3.5 max-w-md">
                       <p className="line-clamp-2 text-slate-300 leading-relaxed">{item.content}</p>
                       {item.featureArea && (
-                        <span className="inline-block mt-1 text-[10px] text-slate-400 bg-slate-800 px-1.5 py-0.5 rounded">
-                          {item.featureArea}
-                        </span>
+                        <div className="mt-1 flex items-center gap-1">
+                          <Layers className="w-3 h-3 text-brand-400" />
+                          <span className="text-[10px] font-semibold text-slate-300 bg-slate-800/80 px-2 py-0.5 rounded border border-slate-700">
+                            {item.featureArea}
+                          </span>
+                        </div>
                       )}
                     </td>
                     <td className="p-3.5 whitespace-nowrap">
@@ -364,6 +450,21 @@ export const Feedback = () => {
                           <span className="text-[11px] text-slate-500">Uncategorized</span>
                         )}
                       </div>
+                    </td>
+                    <td className="p-3.5 whitespace-nowrap">
+                      {item.aiStatus === 'PENDING' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse">
+                          <Clock className="w-3 h-3" /> Analyzing...
+                        </span>
+                      ) : item.aiStatus === 'ANALYZED' ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          ✓ ANALYZED
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                          NEEDS REVIEW
+                        </span>
+                      )}
                     </td>
                     <td className="p-3.5 whitespace-nowrap">
                       {isAnalyst ? (
@@ -388,6 +489,16 @@ export const Feedback = () => {
                       >
                         <Eye className="w-4 h-4" />
                       </button>
+                      {isAnalyst && (
+                        <button
+                          disabled={reclassifyingId === item._id}
+                          onClick={() => handleReclassify(item._id)}
+                          title="Re-classify with AI"
+                          className="p-1.5 text-slate-400 hover:text-brand-400 hover:bg-brand-500/10 rounded-md transition disabled:opacity-50"
+                        >
+                          <RefreshCw className={`w-4 h-4 ${reclassifyingId === item._id ? 'animate-spin' : ''}`} />
+                        </button>
+                      )}
                       {isAdmin && (
                         <button
                           onClick={() => handleDelete(item._id)}
@@ -415,7 +526,7 @@ export const Feedback = () => {
       )}
 
       {/* Single Add Feedback Modal */}
-      <Modal isOpen={addModalOpen} onClose={() => setAddModalOpen(false)} title="Add Single Customer Feedback">
+      <Modal isOpen={addModalOpen} onClose={() => setAddModalOpen(false)} title="Live Customer Feedback Submission">
         <form onSubmit={handleCreateSubmit} className="space-y-4">
           {formError && (
             <div className="p-3 bg-rose-500/10 text-rose-400 text-xs rounded-lg">{formError}</div>
@@ -427,7 +538,7 @@ export const Feedback = () => {
               rows={4}
               value={newContent}
               onChange={(e) => setNewContent(e.target.value)}
-              placeholder="Enter what the customer said..."
+              placeholder="e.g. The onboarding process is confusing and I couldn't invite my teammates."
               className="w-full p-3 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-brand-500"
             />
           </div>
@@ -452,11 +563,16 @@ export const Feedback = () => {
                 type="text"
                 value={newCustomer}
                 onChange={(e) => setNewCustomer(e.target.value)}
-                placeholder="e.g. Sarah M."
+                placeholder="e.g. Live Demo User"
                 className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-brand-500"
               />
             </div>
           </div>
+
+          <div className="p-3 bg-brand-500/10 border border-brand-500/20 rounded-lg text-xs text-brand-300">
+            <strong>Live AI Classification:</strong> Upon submission, Claude will analyze sentiment, extract feature area, and assign theme category automatically.
+          </div>
+
           <div className="pt-2 flex justify-end gap-2">
             <button
               type="button"
@@ -470,7 +586,7 @@ export const Feedback = () => {
               disabled={formLoading}
               className="px-4 py-2 bg-brand-500 hover:bg-brand-600 text-white rounded-lg text-xs font-semibold shadow"
             >
-              {formLoading ? 'Submitting...' : 'Save & Trigger AI Classification'}
+              {formLoading ? 'Submitting...' : 'Submit & Run AI Classification'}
             </button>
           </div>
         </form>
@@ -529,7 +645,7 @@ export const Feedback = () => {
 
       {/* Item Detail Modal */}
       {selectedItem && (
-        <Modal isOpen={detailModalOpen} onClose={() => setDetailModalOpen(false)} title="Feedback Detail">
+        <Modal isOpen={detailModalOpen} onClose={() => setDetailModalOpen(false)} title="Customer Feedback Detail">
           <div className="space-y-4 text-xs">
             <div className="flex items-center justify-between pb-2 border-b border-slate-800">
               <div>
@@ -543,17 +659,22 @@ export const Feedback = () => {
               {selectedItem.content}
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2">
+            <div className="grid grid-cols-3 gap-3 pt-2">
               <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
-                <span className="text-[11px] font-semibold text-slate-400 block uppercase mb-1">Sentiment</span>
+                <span className="text-[10px] font-bold text-slate-400 block uppercase mb-1">Sentiment</span>
                 <SentimentBadge sentiment={selectedItem.sentiment} score={selectedItem.sentimentScore} />
               </div>
 
               <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
-                <span className="text-[11px] font-semibold text-slate-400 block uppercase mb-1">Themes</span>
+                <span className="text-[10px] font-bold text-slate-400 block uppercase mb-1">Theme Category</span>
                 <div className="flex flex-wrap gap-1">
                   {selectedItem.themes?.map((t) => <ThemeBadge key={t._id} theme={t} />)}
                 </div>
+              </div>
+
+              <div className="p-3 bg-slate-950 rounded-lg border border-slate-800">
+                <span className="text-[10px] font-bold text-slate-400 block uppercase mb-1">Feature Area</span>
+                <span className="font-semibold text-slate-200">{selectedItem.featureArea || 'General'}</span>
               </div>
             </div>
 

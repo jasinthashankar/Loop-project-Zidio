@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const CHANNELS = ['Support Ticket', 'App Store Review', 'NPS Survey', 'Sales Call', 'Community Post'];
 const SENTIMENTS = ['POS', 'NEU', 'NEG'];
 const STATUSES = ['NEW', 'REVIEWED', 'ACTIONED'];
+const AI_STATUSES = ['PENDING', 'ANALYZED', 'NEEDS_REVIEW'];
 
 const feedbackSchema = new mongoose.Schema(
   {
@@ -54,6 +55,7 @@ const feedbackSchema = new mongoose.Schema(
       type: String,
       trim: true,
       default: null,
+      index: true,
     },
     status: {
       type: String,
@@ -76,12 +78,24 @@ const feedbackSchema = new mongoose.Schema(
         ref: 'Theme',
       },
     ],
-    // Stores the raw AI rationale for debugging
+    // AI Classification Lifecycle
+    aiStatus: {
+      type: String,
+      enum: {
+        values: AI_STATUSES,
+        message: 'Invalid aiStatus: {VALUE}',
+      },
+      default: 'PENDING',
+      index: true,
+    },
     aiRationale: {
       type: String,
       default: null,
     },
-    // Flag when AI classification failed
+    aiProcessedAt: {
+      type: Date,
+      default: null,
+    },
     classificationFailed: {
       type: Boolean,
       default: false,
@@ -98,9 +112,11 @@ feedbackSchema.index({ workspaceId: 1, createdAt: -1 });
 feedbackSchema.index({ workspaceId: 1, sentiment: 1, createdAt: -1 });
 feedbackSchema.index({ workspaceId: 1, status: 1, createdAt: -1 });
 feedbackSchema.index({ workspaceId: 1, channel: 1, createdAt: -1 });
+feedbackSchema.index({ workspaceId: 1, aiStatus: 1 });
 
 module.exports = mongoose.model('Feedback', feedbackSchema);
 
 module.exports.CHANNELS = CHANNELS;
 module.exports.SENTIMENTS = SENTIMENTS;
 module.exports.STATUSES = STATUSES;
+module.exports.AI_STATUSES = AI_STATUSES;

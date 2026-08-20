@@ -2,33 +2,50 @@
 
 > **Close the loop on customer feedback.**
 
-LOOP centralizes scattered feedback from support tickets, app store reviews, surveys, sales calls, and community posts, transforming raw customer sentiment into evidence-backed intelligence and prioritized product decisions.
+LOOP centralizes scattered customer feedback from support tickets, app store reviews, surveys, sales calls, and community posts, transforming raw customer sentiment into evidence-backed intelligence and prioritized product decisions.
+
+---
+
+## 🧠 Hybrid RAG Architecture
+
+```text
+User Question
+     │
+     ▼
+[ Tokenization & Stop-word Filtering ]
+     │
+     ▼
+[ Dense Vector Embedding Generator ]
+     │
+     ├─────────────► [ Semantic Vector Cosine Similarity ] (65% weight)
+     │                                    │
+     ├─────────────► [ Lexical Term Matching Score ]     (35% weight)
+     │                                    │
+     ▼                                    ▼
+[ Reciprocal Rank Fusion & Hybrid Candidate Reranking ]
+     │
+     ▼
+[ Evidence Threshold & Refusal Cutoff Guardrail ]
+     │
+     ▼
+[ Top 5 Evidence Items + Calculated Grounded Confidence ]
+     │
+     ▼
+[ Server-Side Claude API Synthesis ]
+     │
+     ▼
+Structured Response (Answer + Confidence + Cited Evidence)
+```
 
 ---
 
 ## 🏗 Architecture & Stack
 
-```text
-Raw Customer Feedback (Tickets, Reviews, Surveys, Sales, Community)
-                           ↓
-        Centralized Feedback Ingestion & Management
-                           ↓
-        AI Classification & Local Semantic Retrieval
-                           ↓
-        Sentiment + Themes + Spikes + Trends Analytics
-                           ↓
-        Grounded Ask LOOP Intelligence Answers
-                           ↓
-        Automated Voice-of-Customer (VoC) Reports
-                           ↓
-        Prioritized Business & Product Decisions
-```
-
 ### Technology Stack
 - **Frontend**: React 18, Vite, React Router v6, Tailwind CSS, Recharts, Lucide Icons, Axios
 - **Backend**: Node.js, Express.js, JWT Authentication, bcryptjs, Zod, Multer, Helmet, CORS, Rate Limiting
 - **Database**: MongoDB & Mongoose with workspace-scoped indexing and TF-IDF vector embeddings
-- **AI Engine**: Anthropic Claude API (`aiService.js` provider abstraction) & In-Memory Cosine Similarity Vector Retrieval
+- **AI Engine**: Anthropic Claude API (`aiService.js` provider abstraction) & Hybrid RAG Retrieval Engine (`retrievalService.js` & `embeddingService.js`)
 
 ---
 
@@ -41,8 +58,8 @@ Raw Customer Feedback (Tickets, Reviews, Surveys, Sales, Community)
 - All database queries enforce `{ workspaceId: req.workspaceId }` at the controller layer.
 
 ### Server-Side Role-Based Access Control (RBAC)
-- `ADMIN`: Full workspace management, member role assignments, feedback deletion, report generation, AI tools.
-- `ANALYST`: Feedback creation, status management, CSV import, channel simulation, theme creation, report generation, AI tools.
+- `ADMIN`: Full workspace management, member role assignments, feedback deletion, report generation, manual re-classification, AI tools.
+- `ANALYST`: Feedback creation, status management, CSV import, channel simulation, theme creation, report generation, manual re-classification, AI tools.
 - `VIEWER`: Read-only access to Dashboard, Feedback Inbox, Trends, Ask LOOP, and VoC Reports. Unauthorized modification requests return `403 Forbidden`.
 
 ---
@@ -80,7 +97,7 @@ CLIENT_URL=http://localhost:5173
 NODE_ENV=development
 ```
 
-Run seed script (creates 1 workspace, 3 demo users, 11 themes, 108+ realistic feedback items):
+Run seed script (creates 1 workspace, 3 demo users, 11 themes, 132+ realistic feedback items with pre-computed vector embeddings):
 ```bash
 npm run seed
 ```
@@ -112,9 +129,11 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 ### Feedback Management
 - `GET    /api/feedback` — Paginated, filtered, searchable inbox
 - `GET    /api/feedback/:id` — Retrieve single feedback item detail
-- `POST   /api/feedback` — Create single feedback item (Triggers AI classification)
-- `PUT    /api/feedback/:id` — Update feedback status / themes / content
+- `POST   /api/feedback` — Create live feedback item (Triggers background AI classification)
+- `PUT    /api/feedback/:id` — Update feedback status / themes / content / featureArea
 - `DELETE /api/feedback/:id` — Delete feedback record (ADMIN only)
+- `POST   /api/feedback/:id/reclassify` — Trigger manual AI re-classification
+- `POST   /api/feedback/batch-classify` — Process all unclassified PENDING items
 - `POST   /api/feedback/import` — CSV batch import (`file` field)
 - `POST   /api/feedback/simulate` — Generate realistic demo feedback channels
 
@@ -123,26 +142,10 @@ Open [http://localhost:5173](http://localhost:5173) in your browser.
 - `GET /api/dashboard/volume` — Daily ingestion volume over time
 - `GET /api/dashboard/sentiment` — Sentiment distribution counts & average scores
 - `GET /api/dashboard/themes` — Category breakdown
-- `GET /api/dashboard/trends` — Period-over-period comparison & spike detection
+- `GET /api/dashboard/trends` — Period-over-period comparison & spike detection (`≥50%` growth)
 
 ### AI Intelligence & VoC Reports
-- `POST /api/ask` — Grounded Q&A with evidence retrieval and supporting feedback citations
-- `POST /api/reports/generate` — Pre-computes factual statistics and generates VoC Markdown report
+- `POST /api/ask` — Grounded RAG Q&A with evidence retrieval, calculated confidence, and citations
+- `POST /api/reports/generate` — Pre-computes factual statistics and generates VoC report
 - `GET  /api/reports` — List past generated reports
 - `GET  /api/reports/:id` — View full report narrative and underlying statistics
-
----
-
-## 🌐 Production Deployment
-
-### Frontend (Vercel)
-- Root directory: `client`
-- Build command: `npm run build`
-- Output directory: `dist`
-- Environment variable: `VITE_API_URL=https://your-backend.onrender.com/api`
-
-### Backend (Render / Railway)
-- Root directory: `server`
-- Build command: `npm install`
-- Start command: `node server.js`
-- Environment variables: `MONGO_URI`, `JWT_SECRET`, `ANTHROPIC_API_KEY`, `CLIENT_URL`

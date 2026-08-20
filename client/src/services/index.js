@@ -6,6 +6,8 @@ export const feedbackService = {
   createFeedback: (data) => api.post('/feedback', data),
   updateFeedback: (id, data) => api.put(`/feedback/${id}`, data),
   deleteFeedback: (id) => api.delete(`/feedback/${id}`),
+  reclassify: (id) => api.post(`/feedback/${id}/reclassify`),
+  batchClassify: () => api.post('/feedback/batch-classify'),
   importCsv: (formData) => api.post('/feedback/import', formData, {
     headers: { 'Content-Type': 'multipart/form-data' }
   }),
