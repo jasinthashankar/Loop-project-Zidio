@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { dashboardService } from '../services';
-import { StatCard, ChartCard, LoadingSkeleton, ErrorState } from '../components/ui/CardsAndStates';
+import { StatCard, ChartCard, ErrorState } from '../components/ui/CardsAndStates';
 import {
   MessageSquare,
   AlertTriangle,
@@ -154,7 +154,7 @@ export const Dashboard = () => {
             title="Feedback Volume Over Time"
             subtitle={`Daily ingestion pattern for the past ${days} days`}
           >
-            <ResponsiveContainer width="100%" height="100%">
+            <ResponsiveContainer width="100%" height={240}>
               <AreaChart data={volume} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
@@ -179,33 +179,35 @@ export const Dashboard = () => {
           title="Sentiment Distribution"
           subtitle="Overall customer sentiment ratio"
         >
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={pieData}
-                cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={85}
-                paddingAngle={4}
-                dataKey="value"
-              >
-                {pieData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-              <Tooltip
-                contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', borderRadius: '8px', fontSize: '12px' }}
-              />
-            </PieChart>
-          </ResponsiveContainer>
-          <div className="flex items-center justify-center gap-4 mt-2">
-            {pieData.map((p) => (
-              <div key={p.name} className="flex items-center gap-1.5 text-xs text-slate-300 font-medium">
-                <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: p.color }} />
-                <span>{p.name}: {p.value}</span>
-              </div>
-            ))}
+          <div className="flex flex-col justify-between h-full">
+            <ResponsiveContainer width="100%" height={190}>
+              <PieChart>
+                <Pie
+                  data={pieData}
+                  cx="50%"
+                  cy="50%"
+                  innerRadius={50}
+                  outerRadius={75}
+                  paddingAngle={4}
+                  dataKey="value"
+                >
+                  {pieData.map((entry, index) => (
+                    <Cell key={`cell-${index}`} fill={entry.color} />
+                  ))}
+                </Pie>
+                <Tooltip
+                  contentStyle={{ backgroundColor: '#0F172A', borderColor: '#334155', borderRadius: '8px', fontSize: '12px' }}
+                />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="flex items-center justify-center gap-4 pt-1">
+              {pieData.map((p) => (
+                <div key={p.name} className="flex items-center gap-1.5 text-xs text-slate-300 font-medium">
+                  <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: p.color }} />
+                  <span>{p.name}: {p.value}</span>
+                </div>
+              ))}
+            </div>
           </div>
         </ChartCard>
       </div>
@@ -217,7 +219,7 @@ export const Dashboard = () => {
           title="Top Feedback Themes"
           subtitle="Categories with highest customer feedback density"
         >
-          <ResponsiveContainer width="100%" height="100%">
+          <ResponsiveContainer width="100%" height={240}>
             <BarChart data={themes} layout="vertical" margin={{ top: 5, right: 20, left: 40, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="#1E293B" horizontal={false} />
               <XAxis type="number" stroke="#64748B" fontSize={11} />

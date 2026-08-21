@@ -45,7 +45,7 @@ export const StatCard = ({ title, value, change, changeType, icon: Icon, descrip
 
 export const ChartCard = ({ title, subtitle, action, children }) => {
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm flex flex-col">
+    <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 shadow-sm flex flex-col justify-between">
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
@@ -55,7 +55,7 @@ export const ChartCard = ({ title, subtitle, action, children }) => {
         </div>
         {action}
       </div>
-      <div className="flex-1 min-h-[260px] w-full">
+      <div className="h-[280px] w-full relative">
         {children}
       </div>
     </div>

@@ -6,35 +6,38 @@ LOOP centralizes scattered customer feedback from support tickets, app store rev
 
 ---
 
-## 🧠 Hybrid RAG Architecture
+## 🧠 Genuine Pretrained Semantic Hybrid RAG Architecture
 
 ```text
-User Question
+User Question (e.g., "Why are users struggling to get started?")
      │
      ▼
-[ Tokenization & Stop-word Filtering ]
+[ Pretrained Sentence Transformer Engine ]
+ (Xenova/all-MiniLM-L6-v2 — 384-dimensional dense float vector)
      │
      ▼
-[ Dense Vector Embedding Generator ]
+[ Workspace & Quality Filter ]
+ (aiStatus: ANALYZED / PENDING & workspaceId = req.workspaceId)
      │
-     ├─────────────► [ Semantic Vector Cosine Similarity ] (65% weight)
+     ├─────────────► [ Semantic Vector Cosine Similarity ] (70% weight)
      │                                    │
-     ├─────────────► [ Lexical Term Matching Score ]     (35% weight)
+     ├─────────────► [ Lexical TF-IDF Term Relevance ]    (30% weight)
      │                                    │
      ▼                                    ▼
-[ Reciprocal Rank Fusion & Hybrid Candidate Reranking ]
+[ Hybrid Candidate Score Blending & Reranking ]
      │
      ▼
-[ Evidence Threshold & Refusal Cutoff Guardrail ]
+[ RAG Refusal Cutoff Guardrail ]
+ (If maxScore < 0.18 threshold -> Return 0 items & Refusal Response)
      │
      ▼
-[ Top 5 Evidence Items + Calculated Grounded Confidence ]
+[ Top 5 Evidence Items + Backend-Calculated Retrieval Confidence ]
      │
      ▼
 [ Server-Side Claude API Synthesis ]
      │
      ▼
-Structured Response (Answer + Confidence + Cited Evidence)
+Structured Grounded Response (Answer + Confidence + Cited Evidence)
 ```
 
 ---
@@ -44,23 +47,9 @@ Structured Response (Answer + Confidence + Cited Evidence)
 ### Technology Stack
 - **Frontend**: React 18, Vite, React Router v6, Tailwind CSS, Recharts, Lucide Icons, Axios
 - **Backend**: Node.js, Express.js, JWT Authentication, bcryptjs, Zod, Multer, Helmet, CORS, Rate Limiting
-- **Database**: MongoDB & Mongoose with workspace-scoped indexing and TF-IDF vector embeddings
-- **AI Engine**: Anthropic Claude API (`aiService.js` provider abstraction) & Hybrid RAG Retrieval Engine (`retrievalService.js` & `embeddingService.js`)
-
----
-
-## 🔒 Security & Multi-Tenancy Model
-
-### Strict Workspace Isolation
-- Every tenant document contains a `workspaceId` reference (`Workspace`, `User`, `Feedback`, `Theme`, `Report`, `Embedding`).
-- The `workspaceId` is **never trusted** from request parameters, request bodies, or query parameters.
-- It is derived strictly from the authenticated user's JWT token server-side (`req.workspaceId`).
-- All database queries enforce `{ workspaceId: req.workspaceId }` at the controller layer.
-
-### Server-Side Role-Based Access Control (RBAC)
-- `ADMIN`: Full workspace management, member role assignments, feedback deletion, report generation, manual re-classification, AI tools.
-- `ANALYST`: Feedback creation, status management, CSV import, channel simulation, theme creation, report generation, manual re-classification, AI tools.
-- `VIEWER`: Read-only access to Dashboard, Feedback Inbox, Trends, Ask LOOP, and VoC Reports. Unauthorized modification requests return `403 Forbidden`.
+- **Database**: MongoDB & Mongoose with workspace-scoped indexing and 384-dim vector embeddings
+- **Local Pretrained Embedding Model**: HuggingFace `@xenova/transformers` (`Xenova/all-MiniLM-L6-v2` 384-dim sentence model) running locally in Node.js with zero API keys or external dependencies
+- **AI Synthesis Engine**: Anthropic Claude API (`aiService.js` provider abstraction) & Hybrid RAG Engine (`retrievalService.js` & `embeddingService.js`)
 
 ---
 
@@ -93,11 +82,13 @@ MONGO_URI=mongodb://127.0.0.1:27017/loop
 JWT_SECRET=your_super_secret_jwt_key
 ANTHROPIC_API_KEY=sk-ant-api03-...
 ANTHROPIC_MODEL=claude-sonnet-4-6
+SEMANTIC_WEIGHT=0.70
+LEXICAL_WEIGHT=0.30
 CLIENT_URL=http://localhost:5173
 NODE_ENV=development
 ```
 
-Run seed script (creates 1 workspace, 3 demo users, 11 themes, 132+ realistic feedback items with pre-computed vector embeddings):
+Run seed script (creates 1 workspace, 3 demo users, 11 themes, 132+ realistic feedback items with pre-computed 384-dim pretrained sentence embeddings):
 ```bash
 npm run seed
 ```
@@ -107,7 +98,19 @@ Start backend development server:
 npm run dev
 ```
 
-### 2. Frontend Setup
+### 2. Backfill Embeddings (Optional)
+To backfill pretrained sentence embeddings for any un-embedded feedback records across workspaces:
+```bash
+npm run embeddings:backfill
+```
+
+### 3. RAG Semantic Evaluation Test Suite
+To evaluate semantic vector similarity, paraphrased intent matching, hybrid reranking, refusal guardrails, and workspace isolation directly against MongoDB:
+```bash
+node testRetrievalDirect.js
+```
+
+### 4. Frontend Setup
 ```bash
 cd client
 npm install
@@ -115,37 +118,3 @@ npm run dev
 ```
 
 Open [http://localhost:5173](http://localhost:5173) in your browser.
-
----
-
-## 📡 API Reference
-
-### Authentication
-- `POST /api/auth/register` — Create new workspace and ADMIN user
-- `POST /api/auth/login` — Authenticate and receive JWT token
-- `GET  /api/auth/me` — Fetch authenticated user profile
-- `POST /api/auth/logout` — Logout user session
-
-### Feedback Management
-- `GET    /api/feedback` — Paginated, filtered, searchable inbox
-- `GET    /api/feedback/:id` — Retrieve single feedback item detail
-- `POST   /api/feedback` — Create live feedback item (Triggers background AI classification)
-- `PUT    /api/feedback/:id` — Update feedback status / themes / content / featureArea
-- `DELETE /api/feedback/:id` — Delete feedback record (ADMIN only)
-- `POST   /api/feedback/:id/reclassify` — Trigger manual AI re-classification
-- `POST   /api/feedback/batch-classify` — Process all unclassified PENDING items
-- `POST   /api/feedback/import` — CSV batch import (`file` field)
-- `POST   /api/feedback/simulate` — Generate realistic demo feedback channels
-
-### Dashboard & Analytics
-- `GET /api/dashboard/summary` — Key stat cards (Total, Negative %, New This Week, Top Theme)
-- `GET /api/dashboard/volume` — Daily ingestion volume over time
-- `GET /api/dashboard/sentiment` — Sentiment distribution counts & average scores
-- `GET /api/dashboard/themes` — Category breakdown
-- `GET /api/dashboard/trends` — Period-over-period comparison & spike detection (`≥50%` growth)
-
-### AI Intelligence & VoC Reports
-- `POST /api/ask` — Grounded RAG Q&A with evidence retrieval, calculated confidence, and citations
-- `POST /api/reports/generate` — Pre-computes factual statistics and generates VoC report
-- `GET  /api/reports` — List past generated reports
-- `GET  /api/reports/:id` — View full report narrative and underlying statistics

@@ -8,7 +8,7 @@
  *   - 3 users (Admin, Analyst, Viewer)
  *   - 11 theme categories with distinct colors & descriptions
  *   - 155+ realistic feedback records across 5 channels
- *   - Vector embeddings pre-generated for high-performance Hybrid RAG
+ *   - Pretrained 384-dimensional sentence vectors pre-generated for high-performance Hybrid RAG
  *
  * Usage: cd server && npm run seed
  */
@@ -198,15 +198,15 @@ async function seed() {
     themeMap[def.name] = theme;
   }
 
-  // 4. Feedback Records & Embeddings
-  console.log(`💬 Creating ${EXTENDED_CORPUS.length} realistic feedback records & pre-computing vectors...`);
+  // 4. Feedback Records & Pretrained Embeddings
+  console.log(`💬 Creating ${EXTENDED_CORPUS.length} realistic feedback records & pre-computing pretrained sentence vectors...`);
   const now = new Date();
   const sixMonthsAgo = new Date(now.getTime() - 180 * 24 * 60 * 60 * 1000);
 
   const feedbackDocs = [];
   const embeddingDocs = [];
 
-  EXTENDED_CORPUS.forEach((item) => {
+  for (const item of EXTENDED_CORPUS) {
     const theme = themeMap[item.themeName] || themeMap['Dashboard'];
     const createdAt = randomDate(sixMonthsAgo, now);
     const feedbackId = new mongoose.Types.ObjectId();
@@ -229,18 +229,19 @@ async function seed() {
       updatedAt: createdAt,
     });
 
+    const vector = await generateEmbedding(item.content);
     embeddingDocs.push({
       feedbackId,
       workspaceId: workspace._id,
-      vector: generateEmbedding(item.content),
-      model: 'dense-ngram-v1',
+      vector,
+      model: 'semantic-local-v1',
     });
-  });
+  }
 
   await Feedback.insertMany(feedbackDocs);
   await Embedding.insertMany(embeddingDocs);
 
-  console.log(`✅ Successfully seeded ${feedbackDocs.length} feedback items with ${embeddingDocs.length} vector embeddings.\n`);
+  console.log(`✅ Successfully seeded ${feedbackDocs.length} feedback items with ${embeddingDocs.length} pretrained sentence embeddings.\n`);
   console.log('Demo Account Credentials:');
   console.log('  Admin:   admin@acme.com   / Admin1234!');
   console.log('  Analyst: analyst@acme.com / Analyst1234!');
