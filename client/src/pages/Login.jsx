@@ -52,7 +52,7 @@ export const Login = () => {
           Welcome back to LOOP
         </h2>
         <p className="mt-2 text-sm text-slate-400">
-          Close the loop on customer feedback with AI intelligence
+          Enterprise AI Customer-Feedback Intelligence Platform
         </p>
       </div>
 
