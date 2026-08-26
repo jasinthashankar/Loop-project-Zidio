@@ -131,14 +131,27 @@ cd server
 npm install
 ```
 
-Create a `.env` file inside `server/`:
+Create a `.env` file inside `server/` (copy from `.env.example`):
 ```env
 PORT=5000
-MONGO_URI=mongodb+srv://JasinthaShankar:C6ijl0ecSejlQ7f2@loop-project.0hgjvrh.mongodb.net/loop?retryWrites=true&w=majority
-JWT_SECRET=loop_jwt_secret_x9k2p7m4n8q1r5s3v6w0y2z8a4b7c1d
-ANTHROPIC_API_KEY=sk-ant-api03-YOUR_ANTHROPIC_KEY
+
+# MongoDB Atlas Cloud (or use mongodb://127.0.0.1:27017/loop for local dev)
+MONGO_URI=mongodb+srv://<db_user>:<db_password>@<cluster>.mongodb.net/loop?retryWrites=true&w=majority
+
+JWT_SECRET=your_jwt_secret_here_make_it_long_and_random
+
+# PRIMARY AI: Anthropic Claude (paid)
+# Get key at: https://console.anthropic.com/
+ANTHROPIC_API_KEY=sk-ant-...
 ANTHROPIC_MODEL=claude-sonnet-4-6
-# GEMINI_API_KEY=YOUR_FREE_GEMINI_KEY
+
+# FREE AI FALLBACK: Google Gemini 1.5 Flash
+# Get FREE key at: https://aistudio.google.com/app/apikey
+GEMINI_API_KEY=AIzaSy...
+
+# If both AI keys are unavailable, the Local Grounded Synthesis Engine
+# activates automatically — no key needed, works 100% offline.
+
 CLIENT_URL=http://localhost:5173
 NODE_ENV=development
 ```
