@@ -14,9 +14,24 @@
 [![Google Gemini](https://img.shields.io/badge/Gemini-1.5_Flash-4285F4?style=for-the-badge&logo=googlecloud&logoColor=white)](https://aistudio.google.com/)
 [![License](https://img.shields.io/badge/License-MIT-blue.style=for-the-badge)](LICENSE)
 
+<br/>
+
+[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-Vercel_Frontend-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://loop-project-zidio.vercel.app)
+[![Live API](https://img.shields.io/badge/⚡_Live_API-Render_Backend-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://loop-project-zidio-2.onrender.com)
+
 ---
 
 </div>
+
+## 🌐 Live Application Links
+
+| Service | Host | Live URL | Status |
+|---|---|---|---|
+| 🖥️ **Frontend App** | **Vercel** | **[https://loop-project-zidio.vercel.app](https://loop-project-zidio.vercel.app)** | 🟢 Live |
+| ⚡ **Backend API** | **Render** | **[https://loop-project-zidio-2.onrender.com](https://loop-project-zidio-2.onrender.com)** | 🟢 Live |
+| 🗄️ **Database** | **MongoDB Atlas Cloud** | `loop-project.0hgjvrh.mongodb.net` | 🟢 Live |
+
+---
 
 ## 📌 Executive Summary
 
