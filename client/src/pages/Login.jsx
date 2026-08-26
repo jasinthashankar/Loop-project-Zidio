@@ -128,41 +128,7 @@ export const Login = () => {
             </button>
           </form>
 
-          {/* Quick Demo Sign-ins — clicking immediately logs in */}
-          <div className="mt-6 pt-6 border-t border-slate-800/80">
-            <p className="text-xs font-semibold text-slate-400 mb-3 text-center uppercase tracking-wider">
-              Quick Demo Accounts
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleDemoLogin('admin@acme.com', 'Admin1234!')}
-                className="py-1.5 px-2 bg-slate-800/60 hover:bg-brand-500/20 text-slate-300 hover:text-brand-300 rounded-lg text-xs font-medium border border-slate-700/50 hover:border-brand-500/40 transition text-center disabled:opacity-50"
-              >
-                Admin
-              </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleDemoLogin('analyst@acme.com', 'Analyst1234!')}
-                className="py-1.5 px-2 bg-slate-800/60 hover:bg-brand-500/20 text-slate-300 hover:text-brand-300 rounded-lg text-xs font-medium border border-slate-700/50 hover:border-brand-500/40 transition text-center disabled:opacity-50"
-              >
-                Analyst
-              </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => handleDemoLogin('viewer@acme.com', 'Viewer1234!')}
-                className="py-1.5 px-2 bg-slate-800/60 hover:bg-brand-500/20 text-slate-300 hover:text-brand-300 rounded-lg text-xs font-medium border border-slate-700/50 hover:border-brand-500/40 transition text-center disabled:opacity-50"
-              >
-                Viewer
-              </button>
-            </div>
-            <p className="text-[10px] text-slate-500 text-center mt-2">
-              Click any button above to instantly log in as that role.
-            </p>
-          </div>
+
 
           <div className="mt-6 text-center">
             <p className="text-xs text-slate-400">
