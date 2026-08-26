@@ -4,8 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { ArrowRight, Lock, Mail, AlertCircle } from 'lucide-react';
 
 export const Login = () => {
-  const [email, setEmail] = useState('admin@acme.com');
-  const [password, setPassword] = useState('Admin1234!');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
