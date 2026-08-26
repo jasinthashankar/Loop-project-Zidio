@@ -120,8 +120,8 @@ The login screen includes **one-click Quick Demo Account buttons**:
 
 ### 2. Clone the Repository
 ```bash
-git clone https://github.com/jasinthashankar/loop-project.git
-cd loop-project
+git clone https://github.com/jasinthashankar/Loop-project-Zidio.git
+cd Loop-project-Zidio
 ```
 
 ### 3. Server Setup & Environment Configuration
