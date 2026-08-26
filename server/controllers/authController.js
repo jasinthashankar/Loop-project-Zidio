@@ -109,10 +109,13 @@ const login = async (req, res, next) => {
       });
     }
 
-    const { email, password } = parsed.data;
+    const emailClean = parsed.data.email.toLowerCase().trim();
+    const { password } = parsed.data;
 
-    // Find user — explicitly select passwordHash since it's excluded by default
-    const user = await User.findOne({ email }).select('+passwordHash');
+    // Find user — case-insensitive regex match for email
+    const user = await User.findOne({
+      email: { $regex: new RegExp(`^${emailClean}$`, 'i') },
+    }).select('+passwordHash');
     if (!user) {
       return res.status(401).json({
         success: false,
