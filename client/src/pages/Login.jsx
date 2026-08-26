@@ -26,9 +26,20 @@ export const Login = () => {
     }
   };
 
-  const handleDemoFill = (roleEmail, rolePass) => {
+  // Quick-login: fills credentials AND immediately submits
+  const handleDemoLogin = async (roleEmail, rolePass) => {
     setEmail(roleEmail);
     setPassword(rolePass);
+    setError('');
+    setLoading(true);
+    try {
+      await login(roleEmail, rolePass);
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Demo login failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -56,7 +67,7 @@ export const Login = () => {
 
           <form className="space-y-5" onSubmit={handleSubmit}>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
+              <label htmlFor="login-email" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">
                 Work Email
               </label>
               <div className="relative">
@@ -64,8 +75,11 @@ export const Login = () => {
                   <Mail className="w-4 h-4" />
                 </div>
                 <input
+                  id="login-email"
+                  name="email"
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition"
@@ -76,7 +90,7 @@ export const Login = () => {
 
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                <label htmlFor="login-password" className="block text-xs font-semibold text-slate-300 uppercase tracking-wider">
                   Password
                 </label>
                 <Link
@@ -91,8 +105,11 @@ export const Login = () => {
                   <Lock className="w-4 h-4" />
                 </div>
                 <input
+                  id="login-password"
+                  name="password"
                   type="password"
                   required
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 transition"
@@ -111,7 +128,7 @@ export const Login = () => {
             </button>
           </form>
 
-          {/* Quick Demo Sign-ins */}
+          {/* Quick Demo Sign-ins — clicking immediately logs in */}
           <div className="mt-6 pt-6 border-t border-slate-800/80">
             <p className="text-xs font-semibold text-slate-400 mb-3 text-center uppercase tracking-wider">
               Quick Demo Accounts
@@ -119,26 +136,32 @@ export const Login = () => {
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
-                onClick={() => handleDemoFill('admin@acme.com', 'Admin1234!')}
-                className="py-1.5 px-2 bg-slate-800/60 hover:bg-slate-800 text-slate-300 rounded-lg text-xs font-medium border border-slate-700/50 transition text-center"
+                disabled={loading}
+                onClick={() => handleDemoLogin('admin@acme.com', 'Admin1234!')}
+                className="py-1.5 px-2 bg-slate-800/60 hover:bg-brand-500/20 text-slate-300 hover:text-brand-300 rounded-lg text-xs font-medium border border-slate-700/50 hover:border-brand-500/40 transition text-center disabled:opacity-50"
               >
                 Admin
               </button>
               <button
                 type="button"
-                onClick={() => handleDemoFill('analyst@acme.com', 'Analyst1234!')}
-                className="py-1.5 px-2 bg-slate-800/60 hover:bg-slate-800 text-slate-300 rounded-lg text-xs font-medium border border-slate-700/50 transition text-center"
+                disabled={loading}
+                onClick={() => handleDemoLogin('analyst@acme.com', 'Analyst1234!')}
+                className="py-1.5 px-2 bg-slate-800/60 hover:bg-brand-500/20 text-slate-300 hover:text-brand-300 rounded-lg text-xs font-medium border border-slate-700/50 hover:border-brand-500/40 transition text-center disabled:opacity-50"
               >
                 Analyst
               </button>
               <button
                 type="button"
-                onClick={() => handleDemoFill('viewer@acme.com', 'Viewer1234!')}
-                className="py-1.5 px-2 bg-slate-800/60 hover:bg-slate-800 text-slate-300 rounded-lg text-xs font-medium border border-slate-700/50 transition text-center"
+                disabled={loading}
+                onClick={() => handleDemoLogin('viewer@acme.com', 'Viewer1234!')}
+                className="py-1.5 px-2 bg-slate-800/60 hover:bg-brand-500/20 text-slate-300 hover:text-brand-300 rounded-lg text-xs font-medium border border-slate-700/50 hover:border-brand-500/40 transition text-center disabled:opacity-50"
               >
                 Viewer
               </button>
             </div>
+            <p className="text-[10px] text-slate-500 text-center mt-2">
+              Click any button above to instantly log in as that role.
+            </p>
           </div>
 
           <div className="mt-6 text-center">

@@ -19,24 +19,63 @@ const {
   simulateFeedback,
 } = require('../controllers/feedbackController');
 
+const ALLOWED_MIMES = [
+  'text/csv',
+  'application/vnd.ms-excel',
+  'text/plain',
+  'application/csv',
+  'text/x-csv',
+  'application/x-csv',
+  'text/comma-separated-values',
+];
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 5 * 1024 * 1024 },
+  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB limit
   fileFilter: (req, file, cb) => {
-    if (file.mimetype === 'text/csv' || file.originalname.endsWith('.csv')) {
+    const isCsvExt = file.originalname && file.originalname.toLowerCase().endsWith('.csv');
+    const isCsvMime = ALLOWED_MIMES.includes(file.mimetype);
+
+    if (isCsvExt || isCsvMime) {
       cb(null, true);
     } else {
-      cb(new Error('Only CSV files are accepted.'));
+      const err = new Error('Only CSV files are accepted.');
+      err.statusCode = 400;
+      cb(err);
     }
   },
 });
+
+const handleMulterUpload = (req, res, next) => {
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      if (err instanceof multer.MulterError) {
+        if (err.code === 'LIMIT_FILE_SIZE') {
+          return res.status(400).json({
+            success: false,
+            message: 'File size exceeds limit of 5MB.',
+          });
+        }
+        return res.status(400).json({
+          success: false,
+          message: `CSV upload error: ${err.message}`,
+        });
+      }
+      return res.status(err.statusCode || 400).json({
+        success: false,
+        message: err.message || 'Invalid CSV file upload.',
+      });
+    }
+    next();
+  });
+};
 
 router.use(protect);
 
 router.post(
   '/import',
   requireRole(ROLES.ADMIN, ROLES.ANALYST),
-  upload.single('file'),
+  handleMulterUpload,
   importFeedback
 );
 router.post('/simulate', requireRole(ROLES.ADMIN, ROLES.ANALYST), simulateFeedback);

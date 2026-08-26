@@ -294,8 +294,10 @@ export const Reports = () => {
       <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title="Generate Voice of Customer Report">
         <form onSubmit={handleGenerate} className="space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Report Title (Optional)</label>
+            <label htmlFor="report-title" className="block text-xs font-semibold text-slate-300 uppercase mb-1">Report Title (Optional)</label>
             <input
+              id="report-title"
+              name="title"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -306,8 +308,10 @@ export const Reports = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Start Date</label>
+              <label htmlFor="report-start-date" className="block text-xs font-semibold text-slate-300 uppercase mb-1">Start Date</label>
               <input
+                id="report-start-date"
+                name="startDate"
                 type="date"
                 required
                 value={startDate}
@@ -316,8 +320,10 @@ export const Reports = () => {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">End Date</label>
+              <label htmlFor="report-end-date" className="block text-xs font-semibold text-slate-300 uppercase mb-1">End Date</label>
               <input
+                id="report-end-date"
+                name="endDate"
                 type="date"
                 required
                 value={endDate}
@@ -339,6 +345,7 @@ export const Reports = () => {
             >
               Cancel
             </button>
+
             <button
               type="submit"
               disabled={generating}

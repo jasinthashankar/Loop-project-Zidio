@@ -62,7 +62,10 @@ export const AskLoop = () => {
           }}
           className="flex items-center gap-3"
         >
+          <label htmlFor="ask-loop-query" className="sr-only">Ask a question about customer feedback</label>
           <input
+            id="ask-loop-query"
+            name="question"
             type="text"
             required
             value={question}
@@ -108,7 +111,7 @@ export const AskLoop = () => {
         </div>
       )}
 
-      {/* Error State */}
+      {/* Network / Hard Error State */}
       {error && (
         <div className="p-4 bg-rose-500/10 border border-rose-500/20 rounded-xl text-xs text-rose-400 flex items-center gap-2 font-medium">
           <AlertCircle className="w-4 h-4 shrink-0" />
@@ -122,7 +125,7 @@ export const AskLoop = () => {
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-300">
               <CheckCircle2 className="w-4 h-4 text-brand-400" />
-              <span>Grounded Intelligence Response</span>
+              <span>{response.refusal ? 'Refusal — Insufficient Evidence' : response.aiSynthesisFailed ? 'Evidence Retrieved — AI Synthesis Unavailable' : 'Grounded Intelligence Response'}</span>
             </div>
             <div className="flex items-center gap-3">
               <span className="text-[11px] text-slate-400 font-medium">Evidence Count: <strong>{response.evidenceCount}</strong></span>
@@ -142,6 +145,23 @@ export const AskLoop = () => {
               </div>
             </div>
           </div>
+
+          {/* AI Synthesis Failure Warning Banner */}
+          {response.aiSynthesisFailed && (
+            <div className="flex items-start gap-2 p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs text-amber-300 font-medium">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+              <div>
+                <span className="font-bold block mb-0.5">AI Synthesis Unavailable</span>
+                <span className="text-amber-300/80">
+                  {response.aiSynthesisError === 'INSUFFICIENT_CREDITS'
+                    ? 'The Anthropic API account has insufficient credits. The RAG retrieval engine still found relevant feedback — evidence is displayed below.'
+                    : response.aiSynthesisError === 'INVALID_API_KEY'
+                    ? 'The Anthropic API key is invalid. RAG retrieval succeeded and evidence is displayed below.'
+                    : 'Claude is temporarily unavailable. RAG retrieval succeeded and evidence is displayed below.'}
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="text-slate-100 text-sm leading-relaxed whitespace-pre-wrap font-sans bg-slate-950 p-4 rounded-xl border border-slate-800/80">
             {response.answer}

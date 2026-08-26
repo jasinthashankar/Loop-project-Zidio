@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const { parse } = require('csv-parse/sync');
 const Feedback = require('../models/Feedback');
 const Theme = require('../models/Theme');
+const Embedding = require('../models/Embedding');
 const { classifyFeedback } = require('../services/classificationService');
 const { saveEmbedding } = require('../services/embeddingService');
 const { CHANNELS, STATUSES } = require('../models/Feedback');
@@ -233,6 +234,9 @@ const deleteFeedback = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Feedback not found.' });
     }
 
+    // Clean up associated vector embedding
+    await Embedding.deleteMany({ feedbackId: feedback._id, workspaceId: req.workspaceId }).catch(() => {});
+
     res.status(200).json({ success: true, message: 'Feedback deleted.' });
   } catch (error) {
     next(error);
@@ -314,6 +318,13 @@ const importFeedback = async (req, res, next) => {
     }
 
     const rawCsv = req.file.buffer.toString('utf-8');
+    if (!rawCsv || rawCsv.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'CSV file is empty or contains no records.',
+      });
+    }
+
     let records;
     try {
       records = parse(rawCsv, {
@@ -328,6 +339,24 @@ const importFeedback = async (req, res, next) => {
       });
     }
 
+    if (!records || records.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'CSV file is empty or contains no data rows.',
+      });
+    }
+
+    // Inspect headers of first record
+    const sampleRecord = records[0] || {};
+    const headerKeys = Object.keys(sampleRecord).map((h) => h.trim().toLowerCase());
+
+    if (!headerKeys.includes('content')) {
+      return res.status(400).json({
+        success: false,
+        message: "CSV upload failed: missing required header 'content'.",
+      });
+    }
+
     const imported = [];
     const errors = [];
 
@@ -335,27 +364,41 @@ const importFeedback = async (req, res, next) => {
       const row = records[i];
       const rowNum = i + 2;
 
-      if (!row.content || row.content.trim().length < 10) {
+      // Case-insensitive key lookup helper
+      const getVal = (keyName) => {
+        const foundKey = Object.keys(row).find((k) => k.trim().toLowerCase() === keyName.toLowerCase());
+        return foundKey ? row[foundKey] : undefined;
+      };
+
+      const rawContent = getVal('content');
+      const rawChannel = getVal('channel');
+      const rawCustomer = getVal('customer_label') || getVal('customerlabel') || getVal('customer');
+      const rawCreatedAt = getVal('created_at') || getVal('createdat') || getVal('date');
+
+      if (!rawContent || typeof rawContent !== 'string' || rawContent.trim().length < 10) {
         errors.push(`Row ${rowNum}: 'content' is missing or too short (min 10 chars).`);
         continue;
       }
 
-      const channel = row.channel?.trim();
-      if (!channel || !CHANNELS.includes(channel)) {
-        errors.push(`Row ${rowNum}: 'channel' is missing or invalid. Valid: ${CHANNELS.join(', ')}.`);
+      const channelStr = (rawChannel || '').trim();
+      const matchedChannel = CHANNELS.find((c) => c.toLowerCase() === channelStr.toLowerCase());
+
+      if (!matchedChannel) {
+        errors.push(`Row ${rowNum}: 'channel' "${channelStr}" is invalid. Valid channels: ${CHANNELS.join(', ')}.`);
         continue;
       }
 
       const doc = {
-        content: row.content.trim().substring(0, 5000),
-        channel,
-        customerLabel: row.customer_label?.trim() || 'Anonymous',
+        content: rawContent.trim().substring(0, 5000),
+        channel: matchedChannel,
+        customerLabel: (rawCustomer || '').trim() || 'Anonymous',
         workspaceId: req.workspaceId,
+        status: 'NEW',
         aiStatus: 'PENDING',
       };
 
-      if (row.created_at) {
-        const d = new Date(row.created_at);
+      if (rawCreatedAt) {
+        const d = new Date(rawCreatedAt);
         if (!isNaN(d.getTime())) {
           doc.createdAt = d;
         }
@@ -369,8 +412,15 @@ const importFeedback = async (req, res, next) => {
       const result = await Feedback.insertMany(imported, { ordered: false });
       insertedCount = result.length;
 
-      // Trigger background classification for imported items
-      result.forEach((f) => classifyFeedback(f._id).catch(() => {}));
+      // Save vector embeddings & Trigger background classification for imported items
+      result.forEach((f) => {
+        saveEmbedding(f._id, req.workspaceId, f.content).catch((err) =>
+          console.error(`[EmbeddingService] Error saving embedding for ${f._id}:`, err.message)
+        );
+        classifyFeedback(f._id).catch((err) =>
+          console.error(`[Classification] Error classifying ${f._id}:`, err.message)
+        );
+      });
     }
 
     res.status(200).json({

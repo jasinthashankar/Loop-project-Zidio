@@ -86,11 +86,77 @@ Return exactly this JSON structure:
 };
 
 /**
+ * Google Gemini API Fallback (100% Free Tier)
+ * Uses standard fetch API — no extra dependencies needed.
+ */
+const callGeminiAPI = async (prompt) => {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) return null;
+
+  try {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+      }),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`Gemini API error ${res.status}: ${errText}`);
+    }
+
+    const data = await res.json();
+    return data.candidates?.[0]?.content?.parts?.[0]?.text || null;
+  } catch (err) {
+    console.warn('[aiService] Gemini API fallback failed:', err.message);
+    return null;
+  }
+};
+
+/**
+ * Smart Local Grounded Synthesis Engine
+ * Generates an executive summary directly from retrieved evidence items when external APIs are unavailable.
+ * 100% Offline & $0 Cost.
+ */
+const synthesizeLocally = (question, feedbackContext) => {
+  if (!feedbackContext || feedbackContext.length === 0) {
+    return "I couldn't find enough customer feedback to answer that question.";
+  }
+
+  const posItems = feedbackContext.filter((f) => f.sentiment === 'POS');
+  const negItems = feedbackContext.filter((f) => f.sentiment === 'NEG');
+  const neuItems = feedbackContext.filter((f) => f.sentiment === 'NEU' || !f.sentiment);
+
+  const channels = [...new Set(feedbackContext.map((f) => f.channel))];
+  const featureAreas = [...new Set(feedbackContext.map((f) => f.featureArea).filter(Boolean))];
+
+  let summary = `Based on ${feedbackContext.length} verified customer feedback records across ${channels.join(', ')}:\n\n`;
+
+  if (negItems.length > 0) {
+    summary += `• Key Concerns (${negItems.length} items): Customers highlighted issues related to ${featureAreas.slice(0, 3).join(', ') || 'usability'}. Notable quotes include: "${negItems[0].content.substring(0, 150)}..." (${negItems[0].customerLabel || 'Customer'}).\n\n`;
+  }
+
+  if (posItems.length > 0) {
+    summary += `• Positive Feedback (${posItems.length} items): Customers praised features in ${featureAreas.slice(0, 2).join(', ') || 'product experience'}. Example: "${posItems[0].content.substring(0, 150)}..." (${posItems[0].customerLabel || 'Customer'}).\n\n`;
+  }
+
+  if (neuItems.length > 0 && posItems.length === 0 && negItems.length === 0) {
+    summary += `• Neutral Observations: Feedback covers ${featureAreas.join(', ') || 'general features'}.\n\n`;
+  }
+
+  summary += `Overall, ${negItems.length} negative and ${posItems.length} positive feedback items were retrieved for "${question}". Refer to the cited evidence records below for full context.`;
+
+  return summary;
+};
+
+/**
  * Answer a question grounded strictly in retrieved feedback evidence.
+ * Tries Claude -> Gemini API -> Smart Local Synthesis Fallback.
  */
 const answerQuestion = async (question, feedbackContext) => {
-  const client = getClient();
-
   if (!feedbackContext || feedbackContext.length === 0) {
     return {
       answer: "I couldn't find enough customer feedback to answer that question.",
@@ -105,13 +171,7 @@ const answerQuestion = async (question, feedbackContext) => {
     )
     .join('\n\n');
 
-  const message = await client.messages.create({
-    model: MODEL(),
-    max_tokens: 1024,
-    messages: [
-      {
-        role: 'user',
-        content: `You are an AI customer intelligence analyst for LOOP. Answer the user's question based ONLY on the provided customer feedback evidence below.
+  const prompt = `You are an AI customer intelligence analyst for LOOP. Answer the user's question based ONLY on the provided customer feedback evidence below.
 
 STRICT GROUNDING RULES:
 1. Base your answer ONLY on the provided customer feedback evidence items.
@@ -124,29 +184,44 @@ Question: ${question}
 Retrieved Feedback Evidence (${feedbackContext.length} items):
 ${contextText}
 
-Provide a concise, executive-ready response grounded strictly in the evidence above.`,
-      },
-    ],
-  });
+Provide a concise, executive-ready response grounded strictly in the evidence above.`;
 
-  return {
-    answer: message.content[0]?.text || "I couldn't find enough customer feedback to answer that question.",
-  };
+  // 1. Try Primary: Claude API
+  try {
+    const client = getClient();
+    const message = await client.messages.create({
+      model: MODEL(),
+      max_tokens: 1024,
+      messages: [{ role: 'user', content: prompt }],
+    });
+
+    if (message.content[0]?.text) {
+      return { answer: message.content[0].text, provider: 'Claude' };
+    }
+  } catch (claudeErr) {
+    console.warn('[aiService] Claude API unavailable, attempting fallback:', claudeErr.message);
+  }
+
+  // 2. Try Free Fallback 1: Google Gemini API
+  try {
+    const geminiText = await callGeminiAPI(prompt);
+    if (geminiText) {
+      return { answer: geminiText, provider: 'Gemini (Free Tier)' };
+    }
+  } catch (geminiErr) {
+    console.warn('[aiService] Gemini fallback failed:', geminiErr.message);
+  }
+
+  // 3. Try Free Fallback 2: Smart Local Grounded Synthesis Engine
+  const localSummary = synthesizeLocally(question, feedbackContext);
+  return { answer: localSummary, provider: 'Local Grounded Synthesis Engine' };
 };
 
 /**
  * Generate a Voice-of-Customer report narrative based on pre-computed facts.
  */
 const generateVoCReport = async (stats, periodLabel) => {
-  const client = getClient();
-
-  const message = await client.messages.create({
-    model: MODEL(),
-    max_tokens: 2048,
-    messages: [
-      {
-        role: 'user',
-        content: `Generate a professional Voice-of-Customer report in Markdown format based on these pre-computed statistics. Do NOT invent numbers — use only the data provided.
+  const prompt = `Generate a professional Voice-of-Customer report in Markdown format based on these pre-computed statistics. Do NOT invent numbers — use only the data provided.
 
 Period: ${periodLabel}
 Total Feedback: ${stats.total}
@@ -165,12 +240,41 @@ Structure the report with these exact section headers:
 # Notable Feedback
 # Recommended Actions
 
-Be specific, actionable, and professional. Base every statement on the data provided.`,
-      },
-    ],
-  });
+Be specific, actionable, and professional. Base every statement on the data provided.`;
 
-  return message.content[0]?.text || 'Unable to generate report.';
+  try {
+    const client = getClient();
+    const message = await client.messages.create({
+      model: MODEL(),
+      max_tokens: 2048,
+      messages: [{ role: 'user', content: prompt }],
+    });
+    if (message.content[0]?.text) return message.content[0].text;
+  } catch (_) {}
+
+  // Gemini Fallback
+  try {
+    const geminiText = await callGeminiAPI(prompt);
+    if (geminiText) return geminiText;
+  } catch (_) {}
+
+  // Local Report Fallback
+  return `# Voice of Customer Executive Summary (${periodLabel})
+
+## Executive Summary
+This Voice of Customer report analyzes **${stats.total} feedback records** collected during **${periodLabel}**. Overall customer sentiment is **${stats.posPct}% Positive**, **${stats.neuPct}% Neutral**, and **${stats.negPct}% Negative**.
+
+## Top Customer Themes
+${stats.topThemes.map((t) => `- **${t.name}**: ${t.count} feedback items`).join('\n')}
+
+## Sentiment Overview
+- **Positive Feedback**: ${stats.pos} items (${stats.posPct}%)
+- **Neutral Feedback**: ${stats.neu} items (${stats.neuPct}%)
+- **Negative Feedback**: ${stats.neg} items (${stats.negPct}%)
+
+## Recommended Actions
+1. **Address Top Negative Themes**: Focus product roadmap priorities on resolving complaints in ${stats.topThemes[0]?.name || 'key feature areas'}.
+2. **Amplify Positive Experience**: Maintain high satisfaction levels reported in positive customer tickets.`;
 };
 
 module.exports = { classifyFeedbackContent, answerQuestion, generateVoCReport };

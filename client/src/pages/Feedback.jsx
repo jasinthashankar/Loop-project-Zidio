@@ -217,7 +217,11 @@ export const Feedback = () => {
       const res = await feedbackService.importCsv(formData);
       if (res.data.success) {
         setImportResult(res.data.data);
+        setLiveSuccessMessage(
+          `Successfully imported ${res.data.data.imported} feedback items. AI analysis and embedding generation are running in the background.`
+        );
         loadFeedback();
+        setTimeout(() => setLiveSuccessMessage(''), 5000);
       }
     } catch (err) {
       alert(err.response?.data?.message || 'CSV Import failed.');
@@ -312,7 +316,10 @@ export const Feedback = () => {
           {/* Search Input */}
           <div className="relative lg:col-span-1">
             <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
+            <label htmlFor="feedback-search" className="sr-only">Search content or customer</label>
             <input
+              id="feedback-search"
+              name="search"
               type="text"
               placeholder="Search content or customer..."
               value={search}
@@ -322,7 +329,10 @@ export const Feedback = () => {
           </div>
 
           {/* Channel Filter */}
+          <label htmlFor="filter-channel" className="sr-only">Filter by channel</label>
           <select
+            id="filter-channel"
+            name="channel"
             value={channel}
             onChange={(e) => { setChannel(e.target.value); setPage(1); }}
             className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
@@ -336,7 +346,10 @@ export const Feedback = () => {
           </select>
 
           {/* Sentiment Filter */}
+          <label htmlFor="filter-sentiment" className="sr-only">Filter by sentiment</label>
           <select
+            id="filter-sentiment"
+            name="sentiment"
             value={sentiment}
             onChange={(e) => { setSentiment(e.target.value); setPage(1); }}
             className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
@@ -348,7 +361,10 @@ export const Feedback = () => {
           </select>
 
           {/* AI Status Filter */}
+          <label htmlFor="filter-ai-status" className="sr-only">Filter by AI status</label>
           <select
+            id="filter-ai-status"
+            name="aiStatus"
             value={aiStatus}
             onChange={(e) => { setAiStatus(e.target.value); setPage(1); }}
             className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
@@ -360,7 +376,10 @@ export const Feedback = () => {
           </select>
 
           {/* Workflow Status Filter */}
+          <label htmlFor="filter-status" className="sr-only">Filter by workflow status</label>
           <select
+            id="filter-status"
+            name="status"
             value={status}
             onChange={(e) => { setStatus(e.target.value); setPage(1); }}
             className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
@@ -372,7 +391,10 @@ export const Feedback = () => {
           </select>
 
           {/* Theme Filter */}
+          <label htmlFor="filter-theme" className="sr-only">Filter by theme</label>
           <select
+            id="filter-theme"
+            name="themeFilter"
             value={themeFilter}
             onChange={(e) => { setThemeFilter(e.target.value); setPage(1); }}
             className="bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-300 focus:outline-none focus:border-brand-500"
@@ -469,6 +491,7 @@ export const Feedback = () => {
                     <td className="p-3.5 whitespace-nowrap">
                       {isAnalyst ? (
                         <select
+                          aria-label={`Change workflow status for feedback from ${item.customerLabel || 'customer'}`}
                           value={item.status}
                           onChange={(e) => handleStatusChange(item, e.target.value)}
                           className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-brand-500"
@@ -532,8 +555,10 @@ export const Feedback = () => {
             <div className="p-3 bg-rose-500/10 text-rose-400 text-xs rounded-lg">{formError}</div>
           )}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Feedback Content</label>
+            <label htmlFor="new-content" className="block text-xs font-semibold text-slate-300 uppercase mb-1">Feedback Content</label>
             <textarea
+              id="new-content"
+              name="content"
               required
               rows={4}
               value={newContent}
@@ -544,8 +569,10 @@ export const Feedback = () => {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Channel</label>
+              <label htmlFor="new-channel" className="block text-xs font-semibold text-slate-300 uppercase mb-1">Channel</label>
               <select
+                id="new-channel"
+                name="channel"
                 value={newChannel}
                 onChange={(e) => setNewChannel(e.target.value)}
                 className="w-full p-2.5 bg-slate-950 border border-slate-800 rounded-xl text-xs text-slate-100 focus:outline-none focus:border-brand-500"
@@ -558,8 +585,10 @@ export const Feedback = () => {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">Customer Name / Label</label>
+              <label htmlFor="new-customer" className="block text-xs font-semibold text-slate-300 uppercase mb-1">Customer Name / Label</label>
               <input
+                id="new-customer"
+                name="customerLabel"
                 type="text"
                 value={newCustomer}
                 onChange={(e) => setNewCustomer(e.target.value)}
@@ -597,7 +626,8 @@ export const Feedback = () => {
         {importResult ? (
           <div className="space-y-3">
             <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-emerald-400 text-xs font-semibold">
-              Import Completed: {importResult.imported} items inserted, {importResult.failed} failed.
+              Successfully imported {importResult.imported} feedback items. AI analysis and embedding generation are running in the background.
+              {importResult.failed > 0 && ` (${importResult.failed} failed)`}
             </div>
             {importResult.errors?.length > 0 && (
               <div className="max-h-40 overflow-y-auto p-2 bg-slate-950 rounded border border-slate-800 text-[11px] text-rose-400 space-y-1">
@@ -616,7 +646,10 @@ export const Feedback = () => {
             <p className="text-xs text-slate-400">
               CSV must contain headers: <code className="text-brand-400">content</code>, <code className="text-brand-400">channel</code>, <code className="text-brand-400">customer_label</code>, <code className="text-brand-400">created_at</code>.
             </p>
+            <label htmlFor="csv-file-input" className="sr-only">Choose a CSV file to import</label>
             <input
+              id="csv-file-input"
+              name="file"
               type="file"
               accept=".csv"
               required
@@ -631,6 +664,7 @@ export const Feedback = () => {
               >
                 Cancel
               </button>
+
               <button
                 type="submit"
                 disabled={formLoading}

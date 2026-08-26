@@ -9,7 +9,7 @@ export const feedbackService = {
   reclassify: (id) => api.post(`/feedback/${id}/reclassify`),
   batchClassify: () => api.post('/feedback/batch-classify'),
   importCsv: (formData) => api.post('/feedback/import', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' }
+    headers: { 'Content-Type': undefined }
   }),
   simulate: (channel) => api.post('/feedback/simulate', { channel }),
 };
