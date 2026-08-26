@@ -88,6 +88,15 @@ app.use('/api/', apiLimiter);
 app.use('/api/auth', authLimiter);
 
 // ─── Health check ─────────────────────────────────────────────────────────────
+app.all('/', (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'LOOP API Server is running.',
+    environment: process.env.NODE_ENV || 'development',
+    timestamp: new Date().toISOString(),
+  });
+});
+
 app.get('/api/health', (req, res) => {
   res.status(200).json({
     success: true,
