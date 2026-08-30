@@ -20,7 +20,11 @@ export const Login = () => {
       await login(email, password);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid login credentials. Please try again.');
+      if (!err.response) {
+        setError('Server is unreachable. Please check if the backend server is running on port 5000.');
+      } else {
+        setError(err.response?.data?.message || 'Invalid email or password. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -36,7 +40,11 @@ export const Login = () => {
       await login(roleEmail, rolePass);
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.message || 'Demo login failed. Please try again.');
+      if (!err.response) {
+        setError('Server is unreachable. Please check if the backend server is running on port 5000.');
+      } else {
+        setError(err.response?.data?.message || 'Demo login failed. Please try again.');
+      }
     } finally {
       setLoading(false);
     }

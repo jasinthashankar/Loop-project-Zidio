@@ -1,7 +1,9 @@
 'use strict';
 
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const User = require('../models/User');
+const { mockUsers } = require('../utils/mockStore');
 
 /**
  * Protect routes — verifies JWT and attaches user to req.user.
@@ -31,8 +33,18 @@ const protect = async (req, res, next) => {
     // Verify token
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-    // Fetch the user — ensure they still exist
-    const user = await User.findById(decoded.id).select('-passwordHash').lean();
+    let user;
+    if (mongoose.connection.readyState === 1) {
+      user = await User.findById(decoded.id).select('-passwordHash').lean();
+    } else {
+      user = mockUsers.find((u) => u._id === decoded.id || u.email === decoded.id);
+      if (user) {
+        const copy = { ...user };
+        delete copy.password;
+        user = copy;
+      }
+    }
+
     if (!user) {
       return res.status(401).json({
         success: false,

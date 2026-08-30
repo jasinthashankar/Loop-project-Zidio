@@ -56,6 +56,14 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  const updateProfile = async (name, email) => {
+    const res = await api.put('/auth/profile', { name, email });
+    if (res.data.success) {
+      setUser(res.data.data.user);
+      return res.data;
+    }
+  };
+
   const isAdmin = user?.role === 'ADMIN';
   const isAnalyst = user?.role === 'ANALYST' || user?.role === 'ADMIN';
   const isViewer = user?.role === 'VIEWER';
@@ -68,6 +76,7 @@ export const AuthProvider = ({ children }) => {
         login,
         register,
         logout,
+        updateProfile,
         isAdmin,
         isAnalyst,
         isViewer,

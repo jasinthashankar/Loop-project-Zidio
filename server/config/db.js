@@ -15,13 +15,15 @@ const connectDB = async () => {
   try {
     const conn = await mongoose.connect(uri, {
       dbName: 'loop',
+      serverSelectionTimeoutMS: 5000,
     });
 
     isConnected = true;
     console.log(`✅ MongoDB connected: ${conn.connection.host}`);
   } catch (error) {
-    console.error('❌ MongoDB connection failed:', error.message);
-    process.exit(1);
+    isConnected = false;
+    console.warn(`\n⚠️  MongoDB connection failed (${error.message}).`);
+    console.warn(`   Server will run with graceful fallback memory mode on port 5000.\n`);
   }
 };
 

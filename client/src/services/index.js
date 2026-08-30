@@ -47,3 +47,7 @@ export const workspaceService = {
   updateMemberRole: (id, role) => api.put(`/workspaces/members/${id}/role`, { role }),
   removeMember: (id) => api.delete(`/workspaces/members/${id}`),
 };
+
+export const authService = {
+  updateProfile: (data) => api.put('/auth/profile', data),
+};
